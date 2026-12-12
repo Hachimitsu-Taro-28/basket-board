@@ -5,7 +5,7 @@ import { buildTracks } from './tracking.js';
 import { labToRgb } from './colors.js';
 
 const $ = (id) => document.getElementById(id);
-const TEAM_NAME = { a: '赤', b: '青', ref: '審判', none: '不明' };
+const TEAM_NAME = { a: '赤', b: '青', ref: '無効', none: '不明' };
 const TEAM_STROKE = { a: '#ff4d4d', b: '#3d8bff', ref: '#bbbbbb', none: '#eeeeee' };
 const TAP_MOVE_LIMIT = 6;
 
@@ -203,9 +203,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   }
   function renderTeamBar() {
     const t = state.teams;
-    const who = { a: '赤チーム', b: '青チーム', ref: '審判' }[pick.get()];
+    const who = { a: '赤チーム', b: '青チーム', ref: '無効にしたい人（審判など）' }[pick.get()];
     $('team-text').innerHTML = `動画の上で、<b>${who}</b>の選手を1人タップしてください（一時停止中の画面で）。`
-      + `<br>登録済み：赤 ${t.a.length}${chips(t.a)}　青 ${t.b.length}${chips(t.b)}　審判 ${t.ref.length}${chips(t.ref)}`
+      + `<br>登録済み：赤 ${t.a.length}${chips(t.a)}　青 ${t.b.length}${chips(t.b)}　無効 ${t.ref.length}${chips(t.ref)}`
       + '<br>赤と青を1人ずつ登録したら「完了」。チーム分けを間違えた選手は、完了のあとに選手をタップして直せます。';
   }
 
@@ -271,7 +271,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     const t = video.currentTime;
 
     for (const p of state.tracking.positionsAt(t)) {
-      if (p.team === 'ref') continue; // 審判は作戦盤に出さない
+      if (p.team === 'ref') continue; // 無効（審判・観客など）は作戦盤に出さない
       const g = el('g', {
         class: `track-marker team-${p.team}${p.chain === state.selected ? ' selected' : ''}`,
         transform: `translate(${p.x} ${p.y})`,
@@ -304,7 +304,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
             x: (x0 + x1) / 2, y: y0 - 4 * u, 'font-size': 14 * u, 'font-weight': 700,
             fill: TEAM_STROKE[team], stroke: '#000', 'stroke-width': 3 * u, 'paint-order': 'stroke', 'text-anchor': 'middle',
           });
-          label.textContent = team === 'ref' ? '審判' : String(chain.label);
+          label.textContent = team === 'ref' ? '無効' : String(chain.label);
           boxLayer.append(label);
         }
       });
@@ -367,9 +367,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     if (!c) { menu.hidden = true; return; }
     const isPlayer = c.team === 'a' || c.team === 'b';
     $('fix-title').textContent = isPlayer ? `${TEAM_NAME[c.team]} ${c.label} を直す`
-      : c.team === 'ref' ? 'この人を直す（いまは審判）' : 'この人を直す（チーム不明）';
+      : c.team === 'ref' ? 'この人を直す（いまは無効）' : 'この人を直す（チーム不明）';
     $('fix-ref').classList.toggle('on', c.team === 'ref');
-    $('fix-ref').textContent = c.team === 'ref' ? '審判 ✓' : '審判';
+    $('fix-ref').textContent = c.team === 'ref' ? '🚫 無効 ✓' : '🚫 無効にする';
     $('fix-a').classList.toggle('on', c.team === 'a');
     $('fix-b').classList.toggle('on', c.team === 'b');
     $('fix-a').textContent = c.team === 'a' ? '赤チーム ✓' : '赤チーム';
@@ -414,12 +414,6 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   $('fix-b').addEventListener('click', () => { setTeam('b'); closeMenu(); });
   $('fix-ref').addEventListener('click', () => { setTeam('ref'); closeMenu(); });
   $('fix-num').addEventListener('click', () => { menuNums.hidden = !menuNums.hidden; });
-  $('fix-del').addEventListener('click', () => {
-    const c = state.selected;
-    if (!c) return;
-    edit(() => { forChain(c, () => ({ hidden: true })); state.selected = null; });
-    closeMenu();
-  });
   $('fix-close').addEventListener('click', closeMenu);
   undoBtn.addEventListener('click', () => {
     if (!state.undo.length) return;
@@ -440,7 +434,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     let best = null, bestArea = Infinity;
     frame.dets.forEach((d, di) => {
       const chain = state.tracking.keyToChain.get(`${frame.fi}:${di}`);
-      if (!chain) return; // 審判と判定された人もタップで直せる
+      if (!chain) return; // 無効と判定された人もタップで戻せる
       const [x0, y0, x1, y1] = d.b;
       const pad = 8 / m.a; // 少し外れても選べるように
       if (p.x < x0 - pad || p.x > x1 + pad || p.y < y0 - pad || p.y > y1 + pad) return;

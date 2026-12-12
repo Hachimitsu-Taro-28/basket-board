@@ -32,7 +32,7 @@
     <div class="seg" id="team-pick">
       <button data-v="a" class="on">赤チーム</button>
       <button data-v="b">青チーム</button>
-      <button data-v="ref">審判</button>
+      <button data-v="ref">無効（審判など）</button>
     </div>
     <button id="team-reset" class="btn">やり直す</button>
     <button id="team-done" class="btn primary">完了</button>
@@ -114,14 +114,13 @@
     <div class="fix-row">
       <button id="fix-a" class="btn team-a">赤チーム</button>
       <button id="fix-b" class="btn team-b">青チーム</button>
-      <button id="fix-ref" class="btn fix-ref">審判</button>
     </div>
     <div class="fix-row">
       <button id="fix-num" class="btn">番号を変える</button>
-      <button id="fix-del" class="btn">🗑 消す</button>
+      <button id="fix-ref" class="btn fix-ref">🚫 無効にする</button>
     </div>
     <div id="fix-nums" class="fix-nums" hidden></div>
-    <p class="fix-note">審判：作戦盤に出さない ／ 消す：観客や見間違いのとき</p>
+    <p class="fix-note">無効：審判・観客・見間違いなど、作戦盤に出さない人（あとで戻せます）</p>
     <button id="fix-close" class="btn fix-close">閉じる</button>
   </div>
 
