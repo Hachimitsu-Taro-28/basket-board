@@ -150,6 +150,71 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; }
   pointer-events: none;
 }
 
+/* ---------- 位置合わせ ---------- */
+.btn.on { background: #222; color: #fff; border-color: #222; }
+.btn[hidden] { display: none; }
+
+#calib-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 12px 8px;
+  padding: 8px 12px;
+  background: #fff7cc;
+  border: 1px solid #e6d27a;
+  border-radius: 10px;
+  font-size: 16px;
+  line-height: 1.5;
+}
+#calib-bar[hidden] { display: none; }
+/* 案内文が変わっても高さが変わりにくいよう、3行分の高さを確保 */
+#calib-text { flex: 1; min-width: 240px; min-height: 4.5em; }
+#calib-text b { background: #ffd400; padding: 0 4px; border-radius: 4px; }
+
+#overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  touch-action: none;
+}
+main.calibrating #overlay { pointer-events: auto; cursor: crosshair; }
+main.calibrating .markers { display: none; }
+
+#loupe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 150px;
+  height: 150px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+#loupe[hidden] { display: none; }
+
+.cand { cursor: pointer; }
+.cand .dot { fill: #8a8a8a; stroke: #fff; stroke-width: 0.06; }
+.cand.placed .dot { fill: #22b35e; }
+.cand.current .dot { fill: #ffd400; stroke: #333; }
+.cand .hit { fill: transparent; }
+.cand .pulse {
+  fill: none;
+  stroke: #ffd400;
+  stroke-width: 0.14;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: pulse 1.2s ease-out infinite;
+}
+.cand text, .test-cross text { fill: #fff; text-anchor: middle; font-weight: 700; pointer-events: none; }
+@keyframes pulse {
+  from { transform: scale(0.8); opacity: 1; }
+  to { transform: scale(1.9); opacity: 0; }
+}
+
 /* ---------- 再生バー ---------- */
 .player {
   display: flex;

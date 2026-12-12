@@ -2,18 +2,10 @@ import './style.css';
 import { drawCourt } from './court.js';
 import { createMarkers } from './markers.js';
 import { setupPlayer } from './player.js';
+import { setupCalibration } from './calibration.js';
 
 const $ = (id) => document.getElementById(id);
-
-// ---------- 動画 ----------
-setupPlayer({
-  video: $('video'),
-  fileInput: $('file'),
-  playBtn: $('play'),
-  seek: $('seek'),
-  timeLabel: $('time'),
-  emptyMsg: $('video-empty'),
-});
+const main = $('main');
 
 // ---------- 作戦盤 ----------
 const svg = $('court');
@@ -31,13 +23,53 @@ $('reset').addEventListener('click', () => {
   if (confirm('マーカーを最初の配置に戻しますか？')) markers.reset();
 });
 
+// ---------- 位置合わせ（段階②） ----------
+const calibration = setupCalibration({
+  video: $('video'),
+  overlay: $('overlay'),
+  loupe: $('loupe'),
+  board: svg,
+  main,
+  ui: {
+    bar: $('calib-bar'),
+    text: $('calib-text'),
+    deleteBtn: $('calib-delete'),
+    resetBtn: $('calib-reset'),
+    doneBtn: $('calib-done'),
+    openBtn: $('calib-open'),
+    linesBtn: $('calib-lines'),
+  },
+});
+
+$('calib-open').addEventListener('click', () => {
+  if (calibration.active) { calibration.close(); return; }
+  setMode('both'); // 位置合わせは動画と作戦盤の両方を使う
+  calibration.open();
+});
+
+// ---------- 動画 ----------
+setupPlayer({
+  video: $('video'),
+  fileInput: $('file'),
+  playBtn: $('play'),
+  seek: $('seek'),
+  timeLabel: $('time'),
+  emptyMsg: $('video-empty'),
+  onLoaded: (w, h) => calibration.setVideoSize(w, h),
+  onError: () => calibration.clearVideo(),
+});
+
 // ---------- 表示の切り替え（並べる／動画だけ／作戦盤だけ） ----------
-const main = $('main');
 const modeButtons = document.querySelectorAll('#view-mode button');
+function setMode(mode) {
+  main.classList.remove('mode-both', 'mode-video', 'mode-court');
+  main.classList.add(`mode-${mode}`);
+  modeButtons.forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+}
 modeButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
-    main.className = `mode-${btn.dataset.mode}`;
-    modeButtons.forEach((b) => b.classList.toggle('on', b === btn));
+    if (calibration.active && btn.dataset.mode !== 'both') return; // 位置合わせ中は並べたまま
+    setMode(btn.dataset.mode);
   });
 });
 

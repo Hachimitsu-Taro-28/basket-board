@@ -1,6 +1,6 @@
 // 動画の読み込み・再生・シークバー
 
-export function setupPlayer({ video, fileInput, playBtn, seek, timeLabel, emptyMsg }) {
+export function setupPlayer({ video, fileInput, playBtn, seek, timeLabel, emptyMsg, onLoaded, onError }) {
   let currentUrl = null;
   let seeking = false;
 
@@ -21,6 +21,7 @@ export function setupPlayer({ video, fileInput, playBtn, seek, timeLabel, emptyM
     seek.disabled = false;
     playBtn.disabled = false;
     updateTime();
+    onLoaded && onLoaded(video.videoWidth, video.videoHeight);
   });
 
   video.addEventListener('error', () => {
@@ -28,6 +29,7 @@ export function setupPlayer({ video, fileInput, playBtn, seek, timeLabel, emptyM
     emptyMsg.innerHTML = 'この動画は再生できませんでした。<br>撮影の形式を「互換性優先」にして撮り直すと再生できることがあります。';
     playBtn.disabled = true;
     seek.disabled = true;
+    onError && onError();
   });
 
   playBtn.addEventListener('click', () => {

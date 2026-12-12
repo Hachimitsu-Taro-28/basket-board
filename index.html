@@ -18,13 +18,25 @@
       <button data-mode="video">動画だけ</button>
       <button data-mode="court">作戦盤だけ</button>
     </div>
+    <button id="calib-open" class="btn" disabled>📐 位置合わせ</button>
+    <button id="calib-lines" class="btn on" hidden>▦ コート線</button>
   </header>
+
+  <!-- 位置合わせ中の案内 -->
+  <div id="calib-bar" hidden>
+    <span id="calib-text"></span>
+    <button id="calib-delete" class="btn" hidden>この点を消す</button>
+    <button id="calib-reset" class="btn">全部やり直す</button>
+    <button id="calib-done" class="btn primary">完了</button>
+  </div>
 
   <!-- 動画と作戦盤 -->
   <main id="main" class="mode-both">
     <section class="pane video-pane">
       <div class="video-box">
         <video id="video" playsinline webkit-playsinline preload="auto"></video>
+        <svg id="overlay" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"></svg>
+        <canvas id="loupe" hidden></canvas>
         <p id="video-empty" class="empty">「動画を選ぶ」から<br>撮影した動画を開いてください</p>
       </div>
     </section>
