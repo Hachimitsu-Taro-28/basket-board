@@ -71,9 +71,10 @@ body {
 .seg button.on { background: #222; color: #fff; }
 
 /* ---------- 画面の並び ---------- */
+.toolbar .btn, .toolbar .seg button { font-size: 15px; padding: 0 11px; }
 .toolbar {
   display: flex;
-  gap: 12px;
+  gap: 8px;
   align-items: center;
   flex-wrap: wrap;
   padding: 8px 12px;
@@ -154,7 +155,7 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; }
 .btn.on { background: #222; color: #fff; border-color: #222; }
 .btn[hidden] { display: none; }
 
-#calib-bar {
+.guide-bar {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -167,10 +168,11 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; }
   font-size: 16px;
   line-height: 1.5;
 }
-#calib-bar[hidden] { display: none; }
+.guide-bar[hidden] { display: none; }
 /* 案内文が変わっても高さが変わりにくいよう、3行分の高さを確保 */
-#calib-text { flex: 1; min-width: 240px; min-height: 4.5em; }
-#calib-text b { background: #ffd400; padding: 0 4px; border-radius: 4px; }
+.guide-text { flex: 1; min-width: 240px; min-height: 4.5em; }
+.guide-text b { background: #ffd400; padding: 0 4px; border-radius: 4px; }
+.chip { display: inline-block; width: 1em; height: 1em; border-radius: 3px; border: 1px solid #0003; vertical-align: -2px; margin-left: 2px; }
 
 #overlay {
   position: absolute;
@@ -218,7 +220,25 @@ main.calibrating .markers { display: none; }
 /* ---------- AI解析 ---------- */
 main.show-analysis .markers { display: none; }
 main.calibrating .detections { display: none; }
-.detections circle { fill: #fafafa; stroke: #222; stroke-width: 0.07; }
+
+/* 手動マーカーの操作と、解析結果の手直しを切り替える */
+.track-tools { display: none; }
+main.show-analysis .manual-tools { display: none; }
+main.show-analysis .track-tools { display: flex; }
+main:not(.show-analysis) .num-picker { display: none; }
+.court-tools[hidden] { display: none !important; }
+.track-sel { align-self: center; font-size: 15px; min-width: 9em; text-align: center; }
+.num-picker .btn { min-width: 44px; padding: 0 8px; }
+main.team-picking #overlay { pointer-events: auto; cursor: pointer; }
+
+.track-marker { cursor: grab; }
+.track-marker circle { stroke: #fff; stroke-width: 0.08; }
+.track-marker.team-a circle { fill: var(--team-a); }
+.track-marker.team-b circle { fill: var(--team-b); }
+.track-marker.team-none circle { fill: #e9e9e9; stroke: #555; }
+.track-marker.team-none text { fill: #333; }
+.track-marker.selected circle { stroke: #ffd400; stroke-width: 0.16; }
+.track-marker text { fill: #fff; font-weight: 700; text-anchor: middle; pointer-events: none; }
 
 dialog#analyze-dialog {
   border: 0;

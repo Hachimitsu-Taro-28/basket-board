@@ -1,8 +1,13 @@
-// 段階③の画面：解析の設定・進み具合・結果の表示
+// 段階③④の画面：解析の設定・進み具合、チーム色の登録、追跡結果の表示と手直し
 import { el } from './court.js';
-import { analyzeVideo, peopleAt } from './analysis.js';
+import { analyzeVideo } from './analysis.js';
+import { buildTracks } from './tracking.js';
+import { labToRgb } from './colors.js';
 
 const $ = (id) => document.getElementById(id);
+const TEAM_NAME = { a: '赤', b: '青', ref: '審判', none: '不明' };
+const TEAM_STROKE = { a: '#ff4d4d', b: '#3d8bff', ref: '#bbbbbb', none: '#eeeeee' };
+const TAP_MOVE_LIMIT = 6;
 
 function fmtTime(sec) {
   sec = Math.max(0, Math.round(sec));
@@ -10,46 +15,60 @@ function fmtTime(sec) {
   return `${Math.floor(sec / 60)}分${String(sec % 60).padStart(2, '0')}秒`;
 }
 
-function setupSeg(container, initial) {
+function setupSeg(container, initial, onChange) {
   let value = initial;
+  const set = (v) => {
+    value = v;
+    container.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.v === v));
+  };
   container.querySelectorAll('button').forEach((b) => {
-    b.addEventListener('click', () => {
-      value = b.dataset.v;
-      container.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-      container.dispatchEvent(new Event('change'));
-    });
+    b.addEventListener('click', () => { set(b.dataset.v); onChange && onChange(value); });
   });
-  return () => value;
+  set(initial);
+  return { get: () => value, set };
 }
 
 export function setupAnalysis({ video, board, overlay, main, calibration }) {
   const dialog = $('analyze-dialog');
   const openBtn = $('analyze-open');
+  const teamBtn = $('team-open');
   const showBtn = $('show-analysis');
   const boxesBtn = $('boxes-toggle');
   const quality = setupSeg($('an-quality'), 'fast');
-  const fps = setupSeg($('an-fps'), '3');
+  const fps = setupSeg($('an-fps'), '3', () => updateEstimate());
 
-  const state = { result: null, show: true, boxes: true, running: false, stop: false, lastT: -1 };
+  const state = {
+    result: null,
+    teams: { a: [], b: [], ref: [] },
+    edits: {}, // "枚目:何人目" → { team, hidden, x, y, label }
+    undo: [],
+    tracking: null,
+    selected: null, // 選んでいるチェーン
+    picking: false, // チーム色の登録中
+    show: true,
+    boxes: true,
+    running: false,
+    stop: false,
+    lastT: -1,
+  };
+  let drag = null; // マーカーをドラッグ中の情報
 
-  // 作戦盤の上の「見つけた人」と、動画の上の枠
+  // 作戦盤の上の追跡マーカーと、動画の上の枠
   const boardLayer = el('g', { class: 'detections' });
   board.append(boardLayer);
   const boxLayer = el('g', { class: 'ov-boxes' });
   overlay.insertBefore(boxLayer, overlay.firstChild);
 
-  // ---------- 解析の設定画面 ----------
+  // ================= 解析（段階③） =================
   function updateEstimate() {
-    const n = Math.floor((video.duration || 0) * Number(fps())) + 1;
+    const n = Math.floor((video.duration || 0) * Number(fps.get())) + 1;
     $('an-estimate').textContent = `調べる枚数：${n}枚（動画 ${fmtTime(video.duration || 0)}）`;
   }
-  $('an-fps').addEventListener('change', updateEstimate);
 
   openBtn.addEventListener('click', () => {
-    if (!calibration.ready) {
-      alert('先に「📐 位置合わせ」をしてください。');
-      return;
-    }
+    if (!calibration.ready) { alert('先に「📐 位置合わせ」をしてください。'); return; }
+    if (state.result && !confirm('解析をやり直すと、チーム色の登録と手直しした内容は消えます。やり直しますか？')) return;
+    stopPicking();
     video.pause();
     $('an-setup').hidden = false;
     $('an-run').hidden = true;
@@ -57,18 +76,19 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     dialog.showModal();
   });
   $('an-cancel').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('cancel', (e) => { if (state.running) e.preventDefault(); }); // 解析中はEscで閉じない
-
+  dialog.addEventListener('cancel', (e) => { if (state.running) e.preventDefault(); });
   $('an-stop').addEventListener('click', () => {
+    if (!state.running) { dialog.close(); return; }
     if (confirm('解析を中止しますか？（ここまでの結果は使われません）')) state.stop = true;
   });
 
   $('an-start').addEventListener('click', async () => {
     $('an-setup').hidden = true;
     $('an-run').hidden = false;
+    $('an-stop').textContent = '中止';
     const status = $('an-status');
     const bar = $('an-progress');
-    bar.removeAttribute('value'); // 準備中は動き続けるバー
+    bar.removeAttribute('value');
     state.running = true;
     state.stop = false;
 
@@ -78,9 +98,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     let detector = null;
     try {
       status.textContent = 'AIを準備しています…';
-      const { loadDetector } = await import('./detector.js'); // 使うときだけ読み込む
+      const { loadDetector } = await import('./detector.js');
       detector = await loadDetector({
-        quality: quality(),
+        quality: quality.get(),
         onProgress: (p) => {
           status.textContent = `AIの部品をダウンロードしています… ${Math.round(p * 100)}%`;
           bar.value = p;
@@ -93,7 +113,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
         src: video.currentSrc || video.src,
         detector,
         calibration,
-        fps: Number(fps()),
+        fps: Number(fps.get()),
         shouldStop: () => state.stop,
         onProgress: ({ done, total, secondsLeft }) => {
           bar.value = done / total;
@@ -102,22 +122,22 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
             + `<br><small>（${detector.device === 'webgpu' ? '速い方式（WebGPU）' : 'ふつうの方式（WASM）'}で計算中）</small>`;
         },
       });
-
+      dialog.close();
       if (result) {
         state.result = result;
+        state.teams = { a: [], b: [], ref: [] };
+        state.edits = {};
+        state.undo = [];
+        state.selected = null;
         state.show = true;
-        state.lastT = -1;
-        dialog.close();
-        update();
-      } else {
-        dialog.close();
+        recompute();
+        startPicking(); // 続けてチーム色の登録へ
       }
     } catch (e) {
       console.error(e);
       status.innerHTML = `解析できませんでした。<br><small>${String(e.message || e)}</small>`;
       bar.value = 0;
       $('an-stop').textContent = '閉じる';
-      $('an-stop').onclick = () => { dialog.close(); $('an-stop').textContent = '中止'; $('an-stop').onclick = null; };
     } finally {
       state.running = false;
       try { detector && detector.dispose(); } catch { /* なし */ }
@@ -125,55 +145,334 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     }
   });
 
-  // ---------- 結果の表示 ----------
-  showBtn.addEventListener('click', () => { state.show = !state.show; state.lastT = -1; update(); });
-  boxesBtn.addEventListener('click', () => { state.boxes = !state.boxes; state.lastT = -1; update(); });
+  // ================= 追跡の計算 =================
+  function recompute() {
+    if (state.result && calibration.ready) {
+      state.tracking = buildTracks(state.result, calibration, state.teams, state.edits);
+      // 選んでいたチェーンを、計算し直した結果の中で探し直す
+      if (state.selected) {
+        const key = state.selected.pts.find((p) => state.tracking.keyToChain.has(p.key))?.key;
+        state.selected = key ? state.tracking.keyToChain.get(key) : null;
+      }
+    } else {
+      state.tracking = null;
+      state.selected = null;
+    }
+    state.lastT = -1;
+    update();
+  }
+
+  // ================= チーム色の登録（段階④） =================
+  const teamBar = $('team-bar');
+  const pick = setupSeg($('team-pick'), 'a', () => renderTeamBar());
+
+  function startPicking() {
+    if (!state.result) return;
+    state.picking = true;
+    state.show = true;
+    video.pause();
+    main.classList.add('team-picking');
+    teamBar.hidden = false;
+    pick.set(state.teams.a.length === 0 ? 'a' : state.teams.b.length === 0 ? 'b' : 'ref');
+    renderTeamBar();
+    update();
+  }
+  function stopPicking() {
+    state.picking = false;
+    main.classList.remove('team-picking');
+    teamBar.hidden = true;
+    update();
+  }
+
+  teamBtn.addEventListener('click', () => (state.picking ? stopPicking() : startPicking()));
+  $('team-done').addEventListener('click', () => {
+    if ((state.teams.a.length === 0 || state.teams.b.length === 0)
+      && !confirm('赤と青の両方を登録しないと、チーム分けはされません。閉じますか？')) return;
+    stopPicking();
+  });
+  $('team-reset').addEventListener('click', () => {
+    if (!confirm('登録した色をすべて消しますか？')) return;
+    state.teams = { a: [], b: [], ref: [] };
+    pick.set('a');
+    recompute();
+    renderTeamBar();
+  });
+
+  function chips(list) {
+    return list.map((c) => `<span class="chip" style="background:rgb(${labToRgb(c).join(',')})"></span>`).join('');
+  }
+  function renderTeamBar() {
+    const t = state.teams;
+    const who = { a: '赤チーム', b: '青チーム', ref: '審判' }[pick.get()];
+    $('team-text').innerHTML = `動画の上で、<b>${who}</b>の選手を1人タップしてください（一時停止中の画面で）。`
+      + `<br>登録済み：赤 ${t.a.length}${chips(t.a)}　青 ${t.b.length}${chips(t.b)}　審判 ${t.ref.length}${chips(t.ref)}`
+      + '<br>間違って分けられた選手がいたら、正しいチームを選んでその選手をタップすると登録が増えて直ります。';
+  }
+
+  // 動画の上をタップ → その位置の人の服の色を登録
+  overlay.addEventListener('pointerdown', (e) => {
+    if (!state.picking || calibration.active || !state.result) return;
+    e.preventDefault();
+    const m = overlay.getScreenCTM();
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    const frame = frameAt(video.currentTime);
+    let best = null, bestScore = Infinity;
+    for (const d of frame.dets) {
+      const [x0, y0, x1, y1] = d.b;
+      const inside = p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+      const dist = Math.hypot(p.x - (x0 + x1) / 2, p.y - (y0 + y1) / 2);
+      const score = inside ? (x1 - x0) * (y1 - y0) * 1e-6 : 1000 + dist; // 中に入っていれば小さい枠を優先
+      if (score < bestScore && (inside || dist < 40 / m.a)) { best = d; bestScore = score; }
+    }
+    if (!best || !best.c) { flash('そこには選手が見つかっていません。選手の体をタップしてください。'); return; }
+    const team = pick.get();
+    state.teams[team].push(best.c);
+    if (team === 'a' && state.teams.b.length === 0) pick.set('b');
+    else if (team === 'b' && state.teams.ref.length === 0 && state.teams.a.length > 0) pick.set('ref');
+    recompute();
+    renderTeamBar();
+  });
+
+  function flash(msg) {
+    const t = $('team-text');
+    const old = t.innerHTML;
+    t.innerHTML = `<b>${msg}</b>`;
+    setTimeout(() => { if (t.innerHTML.includes(msg)) t.innerHTML = old; }, 1800);
+  }
+
+  function frameAt(t) {
+    const r = state.result;
+    const i = Math.max(0, Math.min(r.frames.length - 1, Math.round(t * r.fps)));
+    return { ...r.frames[i], fi: i };
+  }
+
+  // ================= 表示 =================
+  showBtn.addEventListener('click', () => { state.show = !state.show; update(); });
+  boxesBtn.addEventListener('click', () => { state.boxes = !state.boxes; update(); });
 
   function update() {
     const has = !!state.result;
-    showBtn.hidden = !has;
-    boxesBtn.hidden = !has;
+    showBtn.hidden = teamBtn.hidden = boxesBtn.hidden = !has;
     showBtn.classList.toggle('on', state.show);
     boxesBtn.classList.toggle('on', state.boxes);
+    teamBtn.classList.toggle('on', state.picking);
     main.classList.toggle('show-analysis', has && state.show);
     openBtn.disabled = !calibration.ready;
+    renderTools();
+    state.lastT = -1;
     render();
   }
 
   function render() {
     boardLayer.replaceChildren();
     boxLayer.replaceChildren();
-    if (!state.result || !state.show) return;
-    const people = peopleAt(state.result, video.currentTime, calibration);
-    for (const p of people) {
-      boardLayer.append(el('circle', { cx: p.x, cy: p.y, r: 0.38, opacity: 0.5 + p.score / 2 }));
+    if (!state.tracking || !state.show) return;
+    const t = video.currentTime;
+
+    for (const p of state.tracking.positionsAt(t)) {
+      if (p.team === 'ref') continue; // 審判は作戦盤に出さない
+      const g = el('g', {
+        class: `track-marker team-${p.team}${p.chain === state.selected ? ' selected' : ''}`,
+        transform: `translate(${p.x} ${p.y})`,
+      });
+      g.chain = p.chain;
+      g.append(el('circle', { r: p.team === 'none' ? 0.34 : 0.45 }));
+      const txt = el('text', { y: 0.18, 'font-size': 0.5 });
+      txt.textContent = p.team === 'none' ? '?' : String(p.label);
+      g.append(txt);
+      boardLayer.append(g);
     }
+
     if (state.boxes && !calibration.active) {
       const m = overlay.getScreenCTM();
       const u = m && m.a ? 1 / m.a : 1;
-      for (const p of people) {
-        const [x0, y0, x1, y1] = p.box;
+      const frame = frameAt(t);
+      frame.dets.forEach((d, di) => {
+        const chain = state.tracking.keyToChain.get(`${frame.fi}:${di}`);
+        if (!chain && !state.picking) return; // コートの外の人は出さない（色の登録中は全員出す）
+        const team = chain ? chain.team : 'none';
+        const [x0, y0, x1, y1] = d.b;
+        const sel = chain && chain === state.selected;
         boxLayer.append(el('rect', {
-          x: x0, y: y0, width: x1 - x0, height: y1 - y0,
-          fill: 'none', stroke: '#35e0ff', 'stroke-width': 2 * u, rx: 3 * u,
+          x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: 'none', rx: 3 * u,
+          stroke: sel ? '#ffd400' : TEAM_STROKE[team], 'stroke-width': (sel ? 4 : 2) * u,
+          opacity: chain ? 1 : 0.5,
         }));
-      }
+        if (chain && team !== 'ref' && team !== 'none') {
+          const label = el('text', {
+            x: (x0 + x1) / 2, y: y0 - 4 * u, 'font-size': 14 * u, 'font-weight': 700,
+            fill: TEAM_STROKE[team], stroke: '#000', 'stroke-width': 3 * u, 'paint-order': 'stroke', 'text-anchor': 'middle',
+          });
+          label.textContent = String(chain.label);
+          boxLayer.append(label);
+        }
+      });
     }
   }
 
   // 再生中・シーク中に表示を更新する
   (function loop() {
-    if (state.result && video.currentTime !== state.lastT) {
+    if (state.tracking && video.currentTime !== state.lastT && !drag) {
       state.lastT = video.currentTime;
       render();
     }
     requestAnimationFrame(loop);
   })();
 
-  calibration.onChange(() => { state.lastT = -1; update(); });
+  // 画面の更新が止まっているとき（別のアプリに切り替え中など）でも、シーク後は必ず描き直す
+  const renderNow = () => { if (state.tracking && !drag) { state.lastT = video.currentTime; render(); } };
+  video.addEventListener('seeked', renderNow);
+  video.addEventListener('timeupdate', renderNow);
+
+  calibration.onChange(() => recompute());
+
+  // ================= 手直し（段階④） =================
+  const selLabel = $('track-sel');
+  const btn = { a: $('tr-a'), b: $('tr-b'), num: $('tr-num'), del: $('tr-del'), undo: $('tr-undo') };
+  const numPicker = $('num-picker');
+  for (let n = 1; n <= 12; n++) {
+    const b = document.createElement('button');
+    b.className = 'btn';
+    b.textContent = String(n);
+    b.addEventListener('click', () => { setLabel(n); numPicker.hidden = true; });
+    numPicker.append(b);
+  }
+
+  function renderTools() {
+    const c = state.selected;
+    selLabel.textContent = c ? `選んだ選手：${TEAM_NAME[c.team]}${c.team === 'a' || c.team === 'b' ? ` ${c.label}` : ''}` : 'マーカーをタップすると直せます';
+    btn.a.disabled = !c || c.team === 'a';
+    btn.b.disabled = !c || c.team === 'b';
+    btn.num.disabled = !c || (c.team !== 'a' && c.team !== 'b');
+    btn.del.disabled = !c;
+    btn.undo.disabled = state.undo.length === 0;
+    if (!c) numPicker.hidden = true;
+  }
+
+  // 手直しをするときは、ほかの選手の番号が変わらないよう、いまの番号を固定してから直す
+  function edit(fn, except = null) {
+    state.undo.push(JSON.stringify(state.edits));
+    if (state.undo.length > 50) state.undo.shift();
+    if (state.tracking) {
+      for (const c of state.tracking.chains) {
+        if (c === except || c.manualLabel || (c.team !== 'a' && c.team !== 'b')) continue;
+        forChain(c, () => ({ label: c.label }));
+      }
+    }
+    fn();
+    recompute();
+  }
+  function forChain(c, f) {
+    for (const p of c.pts) {
+      const e = { ...(state.edits[p.key] || {}), ...f(p) };
+      for (const k of Object.keys(e)) if (e[k] === undefined) delete e[k];
+      state.edits[p.key] = e;
+    }
+  }
+  function setTeam(team) {
+    const c = state.selected;
+    if (!c) return;
+    // チームを変えた選手は、新しいチームで空いている番号を付け直す
+    edit(() => forChain(c, () => ({ team, label: undefined })), c);
+  }
+  function setLabel(n) {
+    const c = state.selected;
+    if (!c) return;
+    edit(() => forChain(c, () => ({ label: n })), c);
+  }
+
+  btn.a.addEventListener('click', () => setTeam('a'));
+  btn.b.addEventListener('click', () => setTeam('b'));
+  btn.num.addEventListener('click', () => { numPicker.hidden = !numPicker.hidden; });
+  btn.del.addEventListener('click', () => {
+    const c = state.selected;
+    if (!c) return;
+    edit(() => { forChain(c, () => ({ hidden: true })); state.selected = null; });
+  });
+  btn.undo.addEventListener('click', () => {
+    if (!state.undo.length) return;
+    state.edits = JSON.parse(state.undo.pop());
+    recompute();
+  });
+
+  // ---------- マーカーをタップ（選ぶ）・ドラッグ（位置を直す） ----------
+  const toCourt = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform(board.getScreenCTM().inverse());
+
+  boardLayer.addEventListener('pointerdown', (e) => {
+    const g = e.target.closest('.track-marker');
+    if (!g || drag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    video.pause();
+    const p = toCourt(e);
+    const m = g.transform.baseVal.consolidate().matrix;
+    drag = { g, chain: g.chain, pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, ox: m.e - p.x, oy: m.f - p.y, x: m.e, y: m.f, x0: m.e, y0: m.f, moved: false };
+    try { g.setPointerCapture(e.pointerId); } catch { /* なくても動く */ }
+  });
+  boardLayer.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < TAP_MOVE_LIMIT) return;
+    drag.moved = true;
+    const p = toCourt(e);
+    drag.x = Math.min(15.5, Math.max(-0.5, p.x + drag.ox));
+    drag.y = Math.min(14.5, Math.max(-0.5, p.y + drag.oy));
+    drag.g.setAttribute('transform', `translate(${drag.x} ${drag.y})`);
+  });
+  const endDrag = (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const d = drag;
+    drag = null;
+    state.selected = d.chain;
+    if (d.moved) moveChain(d.chain, d.x - d.x0, d.y - d.y0);
+    else update();
+  };
+  boardLayer.addEventListener('pointerup', endDrag);
+  boardLayer.addEventListener('pointercancel', endDrag);
+
+  // 何もないところをタップしたら選択を外す
+  board.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.track-marker') && state.selected) { state.selected = null; update(); }
+  });
+
+  // いまの時刻の近くの点を動かし、そのあと1秒かけて元の位置へなめらかに戻す
+  function moveChain(c, dx, dy) {
+    const t = video.currentTime;
+    let k = 0;
+    for (let i = 0; i < c.pts.length; i++) if (Math.abs(c.pts[i].t - t) < Math.abs(c.pts[k].t - t)) k = i;
+    edit(() => {
+      for (let i = k; i < c.pts.length; i++) {
+        const age = c.pts[i].t - c.pts[k].t;
+        if (age > 1.0) break;
+        const w = 1 - age / 1.0;
+        const p = c.pts[i];
+        state.edits[p.key] = { ...(state.edits[p.key] || {}), x: p.x + dx * w, y: p.y + dy * w };
+      }
+      // ずらしたあと少し前の点も、近ければ半分だけ寄せる（急に飛ばないように）
+      if (k > 0 && c.pts[k].t - c.pts[k - 1].t < 0.5) {
+        const p = c.pts[k - 1];
+        state.edits[p.key] = { ...(state.edits[p.key] || {}), x: p.x + dx * 0.5, y: p.y + dy * 0.5 };
+      }
+    });
+  }
 
   return {
-    clear() { state.result = null; update(); },
+    clear() {
+      state.result = null;
+      state.tracking = null;
+      state.selected = null;
+      stopPicking();
+      update();
+    },
     get result() { return state.result; },
+    // 解析結果をそのまま読み込む（段階⑤の「読み込み」と動作確認で使う）
+    setResult(result, { teams, edits } = {}) {
+      state.result = result;
+      state.teams = teams || { a: [], b: [], ref: [] };
+      state.edits = edits || {};
+      state.undo = [];
+      state.selected = null;
+      state.show = true;
+      recompute();
+    },
   };
 }

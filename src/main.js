@@ -83,5 +83,8 @@ modeButtons.forEach((btn) => {
   });
 });
 
+// 開発中だけ、動作確認のために中身を見られるようにする（公開版には入らない）
+if (import.meta.env.DEV) window.__app = { analysis, calibration };
+
 // ---------- iPadで2本指の拡大縮小をしてもページが拡大されないように ----------
 document.addEventListener('gesturestart', (e) => e.preventDefault());

@@ -21,8 +21,22 @@
     <button id="calib-open" class="btn" disabled>📐 位置合わせ</button>
     <button id="calib-lines" class="btn on" hidden>▦ コート線</button>
     <button id="analyze-open" class="btn" disabled>🤖 AI解析</button>
+    <button id="team-open" class="btn" hidden>🎽 チーム色</button>
+    <button id="show-analysis" class="btn" hidden>👁 解析結果</button>
     <button id="boxes-toggle" class="btn" hidden>□ 検出枠</button>
   </header>
+
+  <!-- チーム色の登録中の案内 -->
+  <div id="team-bar" class="guide-bar" hidden>
+    <span id="team-text" class="guide-text"></span>
+    <div class="seg" id="team-pick">
+      <button data-v="a" class="on">赤チーム</button>
+      <button data-v="b">青チーム</button>
+      <button data-v="ref">審判</button>
+    </div>
+    <button id="team-reset" class="btn">やり直す</button>
+    <button id="team-done" class="btn primary">完了</button>
+  </div>
 
   <!-- AI解析の画面 -->
   <dialog id="analyze-dialog">
@@ -59,8 +73,8 @@
   </dialog>
 
   <!-- 位置合わせ中の案内 -->
-  <div id="calib-bar" hidden>
-    <span id="calib-text"></span>
+  <div id="calib-bar" class="guide-bar" hidden>
+    <span id="calib-text" class="guide-text"></span>
     <button id="calib-delete" class="btn" hidden>この点を消す</button>
     <button id="calib-reset" class="btn">全部やり直す</button>
     <button id="calib-done" class="btn primary">完了</button>
@@ -79,13 +93,23 @@
 
     <section class="pane court-pane">
       <svg id="court" viewBox="-0.8 -0.8 16.6 15.6" xmlns="http://www.w3.org/2000/svg"></svg>
-      <div class="court-tools">
+      <!-- 手動マーカーの操作 -->
+      <div class="court-tools manual-tools">
         <button id="add-a" class="btn team-a">＋ 赤</button>
         <button id="add-b" class="btn team-b">＋ 青</button>
         <button id="delete" class="btn" disabled>🗑 削除</button>
         <button id="reset" class="btn">↺ 最初の配置</button>
-        <button id="show-analysis" class="btn" hidden>🤖 解析結果</button>
       </div>
+      <!-- 解析結果の手直し -->
+      <div class="court-tools track-tools">
+        <span id="track-sel" class="track-sel">マーカーをタップすると直せます</span>
+        <button id="tr-a" class="btn team-a" disabled>赤に</button>
+        <button id="tr-b" class="btn team-b" disabled>青に</button>
+        <button id="tr-num" class="btn" disabled>番号</button>
+        <button id="tr-del" class="btn" disabled>🗑 消す</button>
+        <button id="tr-undo" class="btn" disabled>↶ 元に戻す</button>
+      </div>
+      <div class="court-tools num-picker" id="num-picker" hidden></div>
     </section>
   </main>
 
