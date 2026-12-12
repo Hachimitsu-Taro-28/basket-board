@@ -299,12 +299,12 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
           stroke: sel ? '#ffd400' : TEAM_STROKE[team], 'stroke-width': (sel ? 4 : 2) * u,
           opacity: chain ? 1 : 0.5,
         }));
-        if (chain && team !== 'ref' && team !== 'none') {
+        if (chain && team !== 'none') {
           const label = el('text', {
             x: (x0 + x1) / 2, y: y0 - 4 * u, 'font-size': 14 * u, 'font-weight': 700,
             fill: TEAM_STROKE[team], stroke: '#000', 'stroke-width': 3 * u, 'paint-order': 'stroke', 'text-anchor': 'middle',
           });
-          label.textContent = String(chain.label);
+          label.textContent = team === 'ref' ? '審判' : String(chain.label);
           boxLayer.append(label);
         }
       });
@@ -366,7 +366,10 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     undoBtn.disabled = state.undo.length === 0;
     if (!c) { menu.hidden = true; return; }
     const isPlayer = c.team === 'a' || c.team === 'b';
-    $('fix-title').textContent = isPlayer ? `${TEAM_NAME[c.team]} ${c.label} を直す` : 'この人を直す（チーム不明）';
+    $('fix-title').textContent = isPlayer ? `${TEAM_NAME[c.team]} ${c.label} を直す`
+      : c.team === 'ref' ? 'この人を直す（いまは審判）' : 'この人を直す（チーム不明）';
+    $('fix-ref').classList.toggle('on', c.team === 'ref');
+    $('fix-ref').textContent = c.team === 'ref' ? '審判 ✓' : '審判';
     $('fix-a').classList.toggle('on', c.team === 'a');
     $('fix-b').classList.toggle('on', c.team === 'b');
     $('fix-a').textContent = c.team === 'a' ? '赤チーム ✓' : '赤チーム';
@@ -409,6 +412,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
 
   $('fix-a').addEventListener('click', () => { setTeam('a'); closeMenu(); });
   $('fix-b').addEventListener('click', () => { setTeam('b'); closeMenu(); });
+  $('fix-ref').addEventListener('click', () => { setTeam('ref'); closeMenu(); });
   $('fix-num').addEventListener('click', () => { menuNums.hidden = !menuNums.hidden; });
   $('fix-del').addEventListener('click', () => {
     const c = state.selected;
@@ -436,7 +440,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     let best = null, bestArea = Infinity;
     frame.dets.forEach((d, di) => {
       const chain = state.tracking.keyToChain.get(`${frame.fi}:${di}`);
-      if (!chain || chain.team === 'ref') return;
+      if (!chain) return; // 審判と判定された人もタップで直せる
       const [x0, y0, x1, y1] = d.b;
       const pad = 8 / m.a; // 少し外れても選べるように
       if (p.x < x0 - pad || p.x > x1 + pad || p.y < y0 - pad || p.y > y1 + pad) return;
