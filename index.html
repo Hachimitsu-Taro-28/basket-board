@@ -102,16 +102,27 @@
       </div>
       <!-- 解析結果の手直し -->
       <div class="court-tools track-tools">
-        <span id="track-sel" class="track-sel">マーカーをタップすると直せます</span>
-        <button id="tr-a" class="btn team-a" disabled>赤に</button>
-        <button id="tr-b" class="btn team-b" disabled>青に</button>
-        <button id="tr-num" class="btn" disabled>番号</button>
-        <button id="tr-del" class="btn" disabled>🗑 消す</button>
+        <span class="track-hint">✏️ 直したい選手を、<b>動画</b>か<b>作戦盤</b>でタップ</span>
         <button id="tr-undo" class="btn" disabled>↶ 元に戻す</button>
       </div>
-      <div class="court-tools num-picker" id="num-picker" hidden></div>
     </section>
   </main>
+
+  <!-- 選手をタップしたときに出る修正メニュー -->
+  <div id="fix-menu" hidden>
+    <div id="fix-title" class="fix-title"></div>
+    <div class="fix-row">
+      <button id="fix-a" class="btn team-a">赤チーム</button>
+      <button id="fix-b" class="btn team-b">青チーム</button>
+    </div>
+    <div class="fix-row">
+      <button id="fix-num" class="btn">番号を変える</button>
+      <button id="fix-del" class="btn">🗑 消す</button>
+    </div>
+    <div id="fix-nums" class="fix-nums" hidden></div>
+    <p class="fix-note">消す：観客・審判・見間違いなど、選手でないとき</p>
+    <button id="fix-close" class="btn fix-close">閉じる</button>
+  </div>
 
   <!-- 再生ボタンとシークバー -->
   <footer class="player">

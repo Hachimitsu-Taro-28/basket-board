@@ -206,7 +206,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     const who = { a: '赤チーム', b: '青チーム', ref: '審判' }[pick.get()];
     $('team-text').innerHTML = `動画の上で、<b>${who}</b>の選手を1人タップしてください（一時停止中の画面で）。`
       + `<br>登録済み：赤 ${t.a.length}${chips(t.a)}　青 ${t.b.length}${chips(t.b)}　審判 ${t.ref.length}${chips(t.ref)}`
-      + '<br>間違って分けられた選手がいたら、正しいチームを選んでその選手をタップすると登録が増えて直ります。';
+      + '<br>赤と青を1人ずつ登録したら「完了」。チーム分けを間違えた選手は、完了のあとに選手をタップして直せます。';
   }
 
   // 動画の上をタップ → その位置の人の服の色を登録
@@ -252,6 +252,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
 
   function update() {
     const has = !!state.result;
+    if (!has || !state.show || state.picking) state.selected = null; // 修正メニューを閉じる
     showBtn.hidden = teamBtn.hidden = boxesBtn.hidden = !has;
     showBtn.classList.toggle('on', state.show);
     boxesBtn.classList.toggle('on', state.boxes);
@@ -327,26 +328,51 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   calibration.onChange(() => recompute());
 
   // ================= 手直し（段階④） =================
-  const selLabel = $('track-sel');
-  const btn = { a: $('tr-a'), b: $('tr-b'), num: $('tr-num'), del: $('tr-del'), undo: $('tr-undo') };
-  const numPicker = $('num-picker');
+  // 選手をタップすると、その場に修正メニューを出す
+  const undoBtn = $('tr-undo');
+  const menu = $('fix-menu');
+  const menuNums = $('fix-nums');
   for (let n = 1; n <= 12; n++) {
     const b = document.createElement('button');
     b.className = 'btn';
     b.textContent = String(n);
-    b.addEventListener('click', () => { setLabel(n); numPicker.hidden = true; });
-    numPicker.append(b);
+    b.addEventListener('click', () => { setLabel(n); closeMenu(); });
+    menuNums.append(b);
+  }
+
+  function openMenu(chain, clientX, clientY) {
+    state.selected = chain;
+    menuNums.hidden = true;
+    menu.hidden = false;
+    renderTools();
+    // 指で隠れないよう、タップした場所の横に出す（画面からはみ出さないように）
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    let left = clientX + 24;
+    if (left + w > window.innerWidth - 8) left = clientX - w - 24;
+    left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
+    const top = Math.max(8, Math.min(window.innerHeight - h - 8, clientY - h / 2));
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    update();
+  }
+  function closeMenu() {
+    menu.hidden = true;
+    state.selected = null;
+    update();
   }
 
   function renderTools() {
     const c = state.selected;
-    selLabel.textContent = c ? `選んだ選手：${TEAM_NAME[c.team]}${c.team === 'a' || c.team === 'b' ? ` ${c.label}` : ''}` : 'マーカーをタップすると直せます';
-    btn.a.disabled = !c || c.team === 'a';
-    btn.b.disabled = !c || c.team === 'b';
-    btn.num.disabled = !c || (c.team !== 'a' && c.team !== 'b');
-    btn.del.disabled = !c;
-    btn.undo.disabled = state.undo.length === 0;
-    if (!c) numPicker.hidden = true;
+    undoBtn.disabled = state.undo.length === 0;
+    if (!c) { menu.hidden = true; return; }
+    const isPlayer = c.team === 'a' || c.team === 'b';
+    $('fix-title').textContent = isPlayer ? `${TEAM_NAME[c.team]} ${c.label} を直す` : 'この人を直す（チーム不明）';
+    $('fix-a').classList.toggle('on', c.team === 'a');
+    $('fix-b').classList.toggle('on', c.team === 'b');
+    $('fix-a').textContent = c.team === 'a' ? '赤チーム ✓' : '赤チーム';
+    $('fix-b').textContent = c.team === 'b' ? '青チーム ✓' : '青チーム';
+    $('fix-num').disabled = !isPlayer;
+    menuNums.querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.textContent) === c.label));
   }
 
   // 手直しをするときは、ほかの選手の番号が変わらないよう、いまの番号を固定してから直す
@@ -381,18 +407,44 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     edit(() => forChain(c, () => ({ label: n })), c);
   }
 
-  btn.a.addEventListener('click', () => setTeam('a'));
-  btn.b.addEventListener('click', () => setTeam('b'));
-  btn.num.addEventListener('click', () => { numPicker.hidden = !numPicker.hidden; });
-  btn.del.addEventListener('click', () => {
+  $('fix-a').addEventListener('click', () => { setTeam('a'); closeMenu(); });
+  $('fix-b').addEventListener('click', () => { setTeam('b'); closeMenu(); });
+  $('fix-num').addEventListener('click', () => { menuNums.hidden = !menuNums.hidden; });
+  $('fix-del').addEventListener('click', () => {
     const c = state.selected;
     if (!c) return;
     edit(() => { forChain(c, () => ({ hidden: true })); state.selected = null; });
+    closeMenu();
   });
-  btn.undo.addEventListener('click', () => {
+  $('fix-close').addEventListener('click', closeMenu);
+  undoBtn.addEventListener('click', () => {
     if (!state.undo.length) return;
     state.edits = JSON.parse(state.undo.pop());
+    menu.hidden = true;
+    state.selected = null;
     recompute();
+  });
+
+  // 動画の上の選手をタップしても選べるようにする
+  overlay.addEventListener('pointerdown', (e) => {
+    if (state.picking || calibration.active || !state.tracking || !state.show) return;
+    e.preventDefault();
+    video.pause();
+    const m = overlay.getScreenCTM();
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+    const frame = frameAt(video.currentTime);
+    let best = null, bestArea = Infinity;
+    frame.dets.forEach((d, di) => {
+      const chain = state.tracking.keyToChain.get(`${frame.fi}:${di}`);
+      if (!chain || chain.team === 'ref') return;
+      const [x0, y0, x1, y1] = d.b;
+      const pad = 8 / m.a; // 少し外れても選べるように
+      if (p.x < x0 - pad || p.x > x1 + pad || p.y < y0 - pad || p.y > y1 + pad) return;
+      const area = (x1 - x0) * (y1 - y0);
+      if (area < bestArea) { best = chain; bestArea = area; }
+    });
+    if (best) openMenu(best, e.clientX, e.clientY);
+    else if (state.selected) closeMenu();
   });
 
   // ---------- マーカーをタップ（選ぶ）・ドラッグ（位置を直す） ----------
@@ -422,16 +474,15 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     if (!drag || e.pointerId !== drag.pointerId) return;
     const d = drag;
     drag = null;
-    state.selected = d.chain;
-    if (d.moved) moveChain(d.chain, d.x - d.x0, d.y - d.y0);
-    else update();
+    if (d.moved) { menu.hidden = true; state.selected = d.chain; moveChain(d.chain, d.x - d.x0, d.y - d.y0); }
+    else openMenu(d.chain, e.clientX, e.clientY); // タップならメニューを出す
   };
   boardLayer.addEventListener('pointerup', endDrag);
   boardLayer.addEventListener('pointercancel', endDrag);
 
   // 何もないところをタップしたら選択を外す
   board.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.track-marker') && state.selected) { state.selected = null; update(); }
+    if (!e.target.closest('.track-marker') && state.selected) closeMenu();
   });
 
   // いまの時刻の近くの点を動かし、そのあと1秒かけて元の位置へなめらかに戻す

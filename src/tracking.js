@@ -170,6 +170,14 @@ export function buildTracks(result, calibration, teams, edits) {
   chains.sort((a, b) => a.start - b.start);
   for (const team of ['a', 'b', 'none']) {
     const list = chains.filter((c) => c.team === team);
+    const overlaps = (a, b) => a.start <= b.end + 0.5 && a.end >= b.start - 0.5;
+    // 同じ時間に同じ番号が2人いたら、短いほうの番号を付け直す（手直しでつながり方が変わったとき用）
+    const kept = [];
+    for (const c of [...list].sort((a, b) => b.pts.length - a.pts.length)) {
+      if (c.label == null) continue;
+      if (kept.some((o) => o.label === c.label && overlaps(o, c))) { c.label = null; c.manualLabel = false; }
+      else kept.push(c);
+    }
     for (const c of list) {
       if (c.label != null) continue;
       const busy = new Set(list.filter((o) => o !== c && o.label != null && o.start <= c.end + 0.5 && o.end >= c.start - 0.5).map((o) => o.label));
