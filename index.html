@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>バスケ作戦盤</title>
+</head>
+<body>
+  <!-- 上のボタン列 -->
+  <header class="toolbar">
+    <label class="btn primary">
+      🎬 動画を選ぶ
+      <input id="file" type="file" accept="video/*" hidden>
+    </label>
+    <div class="seg" id="view-mode">
+      <button data-mode="both" class="on">並べる</button>
+      <button data-mode="video">動画だけ</button>
+      <button data-mode="court">作戦盤だけ</button>
+    </div>
+  </header>
+
+  <!-- 動画と作戦盤 -->
+  <main id="main" class="mode-both">
+    <section class="pane video-pane">
+      <div class="video-box">
+        <video id="video" playsinline webkit-playsinline preload="auto"></video>
+        <p id="video-empty" class="empty">「動画を選ぶ」から<br>撮影した動画を開いてください</p>
+      </div>
+    </section>
+
+    <section class="pane court-pane">
+      <svg id="court" viewBox="-0.8 -0.8 16.6 15.6" xmlns="http://www.w3.org/2000/svg"></svg>
+      <div class="court-tools">
+        <button id="add-a" class="btn team-a">＋ 赤</button>
+        <button id="add-b" class="btn team-b">＋ 青</button>
+        <button id="delete" class="btn" disabled>🗑 削除</button>
+        <button id="reset" class="btn">↺ 最初の配置</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- 再生ボタンとシークバー -->
+  <footer class="player">
+    <button id="play" class="btn round" disabled aria-label="再生">▶</button>
+    <input id="seek" type="range" min="0" max="0" step="0.01" value="0" disabled>
+    <span id="time">0:00 / 0:00</span>
+  </footer>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

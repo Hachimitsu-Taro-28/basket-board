@@ -1,0 +1,166 @@
+:root {
+  --bg: #f4f1ea;
+  --ink: #222;
+  --team-a: #e23b3b;
+  --team-b: #2f6fe0;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  font-family: -apple-system, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  /* 長押しメニューや文字選択、ダブルタップ拡大を防ぐ */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+/* ---------- ボタン ---------- */
+.btn {
+  font: inherit;
+  font-size: 17px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 10px;
+  border: 1px solid #ccc;
+  background: #fff;
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.btn:disabled { opacity: 0.4; cursor: default; }
+.btn.primary { background: #222; color: #fff; border-color: #222; }
+.btn.team-a { background: var(--team-a); color: #fff; border-color: var(--team-a); }
+.btn.team-b { background: var(--team-b); color: #fff; border-color: var(--team-b); }
+.btn.round { width: 52px; height: 52px; border-radius: 50%; padding: 0; font-size: 22px; }
+
+.seg {
+  display: flex;
+  border: 1px solid #ccc;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+.seg button {
+  font: inherit;
+  font-size: 16px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+.seg button.on { background: #222; color: #fff; }
+
+/* ---------- 画面の並び ---------- */
+.toolbar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+}
+
+main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 12px;
+  padding: 0 12px;
+}
+
+.pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.video-pane { flex: 1; }
+.court-pane { flex: 1; }
+
+main.mode-video .court-pane,
+main.mode-court .video-pane { display: none; }
+
+/* iPadを縦にしたときは上下に並べる */
+@media (orientation: portrait) {
+  main { flex-direction: column; }
+  .video-pane { flex: 1; }
+  .court-pane { flex: 1.3; }
+}
+
+/* ---------- 動画 ---------- */
+.video-box {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: #111;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.empty {
+  position: absolute;
+  margin: 0;
+  color: #ccc;
+  text-align: center;
+  font-size: 18px;
+  line-height: 1.6;
+}
+.empty[hidden] { display: none; }
+
+/* ---------- 作戦盤 ---------- */
+#court {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  touch-action: none; /* マーカーを動かすときに画面がスクロールしないように */
+}
+.court-tools {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+  padding: 8px 0;
+}
+
+.marker { cursor: grab; }
+.marker circle { stroke: #fff; stroke-width: 0.08; }
+.marker.selected circle { stroke: #ffd400; stroke-width: 0.16; }
+.marker.dragging { cursor: grabbing; opacity: 0.85; }
+.marker text {
+  fill: #fff;
+  font-weight: 700;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+/* ---------- 再生バー ---------- */
+.player {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 12px;
+}
+#seek { flex: 1; height: 44px; margin: 0; }
+#time {
+  font-variant-numeric: tabular-nums;
+  min-width: 110px;
+  text-align: right;
+  font-size: 16px;
+}
