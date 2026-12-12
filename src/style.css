@@ -215,6 +215,30 @@ main.calibrating .markers { display: none; }
   to { transform: scale(1.9); opacity: 0; }
 }
 
+/* ---------- AI解析 ---------- */
+main.show-analysis .markers { display: none; }
+main.calibrating .detections { display: none; }
+.detections circle { fill: #fafafa; stroke: #222; stroke-width: 0.07; }
+
+dialog#analyze-dialog {
+  border: 0;
+  border-radius: 16px;
+  padding: 20px 24px;
+  width: min(520px, 92vw);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+  font-size: 16px;
+  color: var(--ink);
+}
+dialog#analyze-dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+dialog h2 { margin: 0 0 8px; font-size: 20px; }
+dialog .label { margin: 14px 0 6px; font-weight: 700; }
+dialog .note { font-size: 14px; color: #555; line-height: 1.6; }
+dialog [hidden] { display: none; }
+#an-estimate { margin: 14px 0 0; }
+#an-status { line-height: 1.6; }
+progress { width: 100%; height: 14px; }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+
 /* ---------- 再生バー ---------- */
 .player {
   display: flex;

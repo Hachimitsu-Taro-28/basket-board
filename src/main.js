@@ -3,6 +3,7 @@ import { drawCourt } from './court.js';
 import { createMarkers } from './markers.js';
 import { setupPlayer } from './player.js';
 import { setupCalibration } from './calibration.js';
+import { setupAnalysis } from './analysisView.js';
 
 const $ = (id) => document.getElementById(id);
 const main = $('main');
@@ -47,6 +48,15 @@ $('calib-open').addEventListener('click', () => {
   calibration.open();
 });
 
+// ---------- AI解析（段階③） ----------
+const analysis = setupAnalysis({
+  video: $('video'),
+  board: svg,
+  overlay: $('overlay'),
+  main,
+  calibration,
+});
+
 // ---------- 動画 ----------
 setupPlayer({
   video: $('video'),
@@ -55,8 +65,8 @@ setupPlayer({
   seek: $('seek'),
   timeLabel: $('time'),
   emptyMsg: $('video-empty'),
-  onLoaded: (w, h) => calibration.setVideoSize(w, h),
-  onError: () => calibration.clearVideo(),
+  onLoaded: (w, h) => { analysis.clear(); calibration.setVideoSize(w, h); },
+  onError: () => { analysis.clear(); calibration.clearVideo(); },
 });
 
 // ---------- 表示の切り替え（並べる／動画だけ／作戦盤だけ） ----------

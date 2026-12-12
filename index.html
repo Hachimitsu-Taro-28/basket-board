@@ -20,7 +20,43 @@
     </div>
     <button id="calib-open" class="btn" disabled>📐 位置合わせ</button>
     <button id="calib-lines" class="btn on" hidden>▦ コート線</button>
+    <button id="analyze-open" class="btn" disabled>🤖 AI解析</button>
+    <button id="boxes-toggle" class="btn" hidden>□ 検出枠</button>
   </header>
+
+  <!-- AI解析の画面 -->
+  <dialog id="analyze-dialog">
+    <h2>AIで選手を見つける</h2>
+    <div id="an-setup">
+      <p class="label">精度</p>
+      <div class="seg" id="an-quality">
+        <button data-v="fast" class="on">速い</button>
+        <button data-v="accurate">正確</button>
+      </div>
+      <p class="label">調べる間隔</p>
+      <div class="seg" id="an-fps">
+        <button data-v="2">1秒に2回</button>
+        <button data-v="3" class="on">1秒に3回</button>
+        <button data-v="5">1秒に5回</button>
+      </div>
+      <p id="an-estimate"></p>
+      <p class="note">
+        ・解析中は画面を消さず、Safariを開いたままにしてください。<br>
+        ・はじめて使うときは、AIの部品のダウンロード（約110MB）があります。Wi-Fiにつないで使ってください。
+      </p>
+      <div class="dialog-buttons">
+        <button id="an-cancel" class="btn">やめる</button>
+        <button id="an-start" class="btn primary">解析開始</button>
+      </div>
+    </div>
+    <div id="an-run" hidden>
+      <p id="an-status">準備中…</p>
+      <progress id="an-progress" max="1" value="0"></progress>
+      <div class="dialog-buttons">
+        <button id="an-stop" class="btn">中止</button>
+      </div>
+    </div>
+  </dialog>
 
   <!-- 位置合わせ中の案内 -->
   <div id="calib-bar" hidden>
@@ -48,6 +84,7 @@
         <button id="add-b" class="btn team-b">＋ 青</button>
         <button id="delete" class="btn" disabled>🗑 削除</button>
         <button id="reset" class="btn">↺ 最初の配置</button>
+        <button id="show-analysis" class="btn" hidden>🤖 解析結果</button>
       </div>
     </section>
   </main>
