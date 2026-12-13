@@ -99,11 +99,21 @@ export function buildTracks(result, calibration, teams, edits) {
       const py = last.y + tr.vy * dt * steps;
       const gate = 1.0 + MAX_SPEED * dt * steps;
       const tcls = majorityTeam(tr.votes);
+      const lb = last.box, lh = lb[3] - lb[1];
       list.forEach((d, j) => {
         let cost = Math.hypot(d.x - px, d.y - py);
         if (cost > gate) return;
+        // 動画の上でも、体の大きさと位置が急に変わるものは別の人
+        const h = d.box[3] - d.box[1];
+        const ratio = h / lh;
+        const RG = 1.45; // 体の大きさがこれ以上変わったら別の人
+        if (ratio > RG || ratio < 1 / RG) return;
+        const img = Math.hypot((d.box[0] + d.box[2] - lb[0] - lb[2]) / 2, d.box[3] - lb[3]) / lh;
+        if (img > Math.max(0.8, 2.6 * dt) * steps) return; // 1秒に体の高さ2.6倍分より速くは動けない
+        cost += 1.5 * Math.abs(Math.log(ratio)) + 0.8 * img;
         if (known(tcls) && known(d.cls) && tcls !== d.cls) {
           if (d.manualTeam) return; // 手動で決めたチームは絶対に混ぜない
+          if (tcls !== 'ref' && d.cls !== 'ref') return; // 赤と青は混ぜない（相手チームに乗り移らない）
           cost += 2.5;
         }
         pairs.push([cost, tr, j]);
@@ -141,6 +151,7 @@ export function buildTracks(result, calibration, teams, edits) {
   let segs = tracks.filter((tr) => tr.pts.length >= 2 || tr.pts.some((p) => p.edited || p.manualTeam || p.label));
   for (const s of segs) {
     s.team = majorityTeam(s.votes);
+    s.manual = s.pts.some((p) => p.manualTeam);
     s.start = s.pts[0].t;
     s.end = s.pts[s.pts.length - 1].t;
     const labels = s.pts.map((p) => p.label).filter((l) => l != null);
@@ -156,13 +167,15 @@ export function buildTracks(result, calibration, teams, edits) {
       if (a === b || b.start <= a.end) continue;
       const gap = b.start - a.end;
       if (gap > STITCH_GAP_SEC) continue;
-      if (a.team !== b.team) continue;
+      // 手で決めたチームの前後は、色の判定が違っていても同じ人ならつなぐ（手で決めたチームを広げる）
+      const teamFix = a.team !== b.team && (a.manual !== b.manual) && !(a.manual && b.manual);
+      if (a.team !== b.team && !teamFix) continue;
       if (a.label != null && b.label != null && a.label !== b.label) continue;
       const pa = a.pts[a.pts.length - 1], pb = b.pts[0];
       const d = Math.hypot(pa.x - pb.x, pa.y - pb.y);
       if (d > 1.0 + 6 * gap) continue;
       const sameLabel = a.label != null && a.label === b.label;
-      cand.push([sameLabel ? -1 : d + gap, a, b]);
+      cand.push([sameLabel ? -1 : d + gap + (teamFix ? 1 : 0), a, b]);
     }
   }
   cand.sort((p, q) => p[0] - q[0]);
@@ -242,11 +255,13 @@ export function buildTracks(result, calibration, teams, edits) {
         while (i < pts.length - 1 && pts[i + 1].t <= t) i++;
         const a = pts[i], b = pts[i + 1];
         let box;
-        if (b && t > a.t && b.t - a.t <= dt * 1.6) {
+        const h = a.box[3] - a.box[1];
+        const jump = b && Math.hypot((b.box[0] + b.box[2] - a.box[0] - a.box[2]) / 2, b.box[3] - a.box[3]) > h * 0.9;
+        if (b && t > a.t && b.t - a.t <= dt * 1.6 && !jump) { // 大きく飛んだときは、間をすべらせない
           const r = (t - a.t) / (b.t - a.t);
           box = a.box.map((v, k) => v + (b.box[k] - v) * r);
-        } else if (Math.abs(t - a.t) <= dt * 0.6) box = a.box;
-        else if (b && Math.abs(b.t - t) <= dt * 0.6) box = b.box;
+        } else if (Math.abs(t - a.t) <= dt * 0.5) box = a.box;
+        else if (b && Math.abs(b.t - t) <= dt * 0.5) box = b.box;
         else continue; // 見つかっていない時間（途切れの間）は枠を出さない
         out.push({ chain: c, box });
       }
