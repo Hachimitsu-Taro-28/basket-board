@@ -27,6 +27,7 @@ export function classify(color, teams) {
   return bestD <= UNKNOWN_COLOR_DIST ? best : 'none';
 }
 
+const MIN_SHOW_SEC = 0.6; // これより短くしか見つからなかった人は、見間違いとして出さない
 const known = (c) => c === 'a' || c === 'b' || c === 'ref';
 
 function majorityTeam(votes) {
@@ -190,10 +191,16 @@ export function buildTracks(result, calibration, teams, edits) {
     });
   }
 
+  const minPts = Math.max(3, Math.round(MIN_SHOW_SEC * fps));
+  // コートの線の外にいる時間が長い人（ベンチ・係・カメラマンなど）は出さない
+  const outside = (p) => p.x < -0.1 || p.x > 15.1 || p.y < -0.1 || p.y > 14.1;
+  for (const c of chains) c.offCourt = c.pts.filter(outside).length > c.pts.length * 0.6;
+  const visible = (c) => c.pts.some((p) => p.hasEdit) || (c.pts.length >= minPts && !c.offCourt);
+
   // ---------- 4. 番号を付ける（同じ時間に重ならない範囲で、小さい番号から使い回す）----------
   chains.sort((a, b) => a.start - b.start);
   for (const team of ['a', 'b', 'none']) {
-    const list = chains.filter((c) => c.team === team);
+    const list = chains.filter((c) => c.team === team && visible(c));
     const overlaps = (a, b) => a.start <= b.end + 0.5 && a.end >= b.start - 0.5;
     // 同じ時間に同じ番号が2人いたら、短いほうの番号を付け直す（手直しでつながり方が変わったとき用）
     const kept = [];
@@ -223,10 +230,33 @@ export function buildTracks(result, calibration, teams, edits) {
   return {
     chains,
     keyToChain,
+    visible,
+    // その時刻の動画上の枠（解析した時刻の間は、前後の枠をなめらかにつなぐ）
+    boxesAt(t) {
+      const out = [];
+      for (const c of chains) {
+        if (!visible(c)) continue;
+        if (t < c.start - dt * 0.6 || t > c.end + dt * 0.6) continue;
+        const pts = c.pts;
+        let i = 0;
+        while (i < pts.length - 1 && pts[i + 1].t <= t) i++;
+        const a = pts[i], b = pts[i + 1];
+        let box;
+        if (b && t > a.t && b.t - a.t <= dt * 1.6) {
+          const r = (t - a.t) / (b.t - a.t);
+          box = a.box.map((v, k) => v + (b.box[k] - v) * r);
+        } else if (Math.abs(t - a.t) <= dt * 0.6) box = a.box;
+        else if (b && Math.abs(b.t - t) <= dt * 0.6) box = b.box;
+        else continue; // 見つかっていない時間（途切れの間）は枠を出さない
+        out.push({ chain: c, box });
+      }
+      return out;
+    },
     // 時刻 t の各選手の位置
     positionsAt(t) {
       const out = [];
       for (const c of chains) {
+        if (!visible(c)) continue;
         if (t < c.start - dt * 0.6 || t > c.end + dt * 0.6) continue;
         const pts = c.pts;
         let i = 0;

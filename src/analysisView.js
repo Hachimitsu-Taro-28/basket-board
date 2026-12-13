@@ -203,8 +203,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   }
   function renderTeamBar() {
     const t = state.teams;
-    const who = { a: '赤チーム', b: '青チーム', ref: '無効にしたい人（審判など）' }[pick.get()];
-    $('team-text').innerHTML = `動画の上で、<b>${who}</b>の選手を1人タップしてください（一時停止中の画面で）。`
+    const who = { a: '赤チームの選手', b: '青チームの選手', ref: '無効にしたい人（審判など）' }[pick.get()];
+    $('team-text').innerHTML = `動画の上で、<b>${who}</b>を1人タップしてください（一時停止中の画面で）。`
       + `<br>登録済み：赤 ${t.a.length}${chips(t.a)}　青 ${t.b.length}${chips(t.b)}　無効 ${t.ref.length}${chips(t.ref)}`
       + '<br>赤と青を1人ずつ登録したら「完了」。チーム分けを間違えた選手は、完了のあとに選手をタップして直せます。';
   }
@@ -271,7 +271,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     const t = video.currentTime;
 
     for (const p of state.tracking.positionsAt(t)) {
-      if (p.team === 'ref') continue; // 無効（審判・観客など）は作戦盤に出さない
+      // 無効（審判・観客など）とチーム不明の人は作戦盤に出さない（動画の枠をタップすれば割り振れる）
+      if (p.team === 'ref' || p.team === 'none') continue;
       const g = el('g', {
         class: `track-marker team-${p.team}${p.chain === state.selected ? ' selected' : ''}`,
         transform: `translate(${p.x} ${p.y})`,
@@ -287,24 +288,26 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     if (state.boxes && !calibration.active) {
       const m = overlay.getScreenCTM();
       const u = m && m.a ? 1 / m.a : 1;
-      const frame = frameAt(t);
-      frame.dets.forEach((d, di) => {
-        const chain = state.tracking.keyToChain.get(`${frame.fi}:${di}`);
-        if (!chain && !state.picking) return; // コートの外の人は出さない（色の登録中は全員出す）
+      // 色の登録中は、解析した枠をそのまま全員出す。ふだんは追跡した選手の枠を、動きに合わせてなめらかに出す
+      const items = state.picking
+        ? (() => { const f = frameAt(t); return f.dets.map((d, di) => ({ chain: state.tracking.keyToChain.get(`${f.fi}:${di}`), box: d.b })); })()
+        : state.tracking.boxesAt(t);
+      items.forEach(({ chain, box }) => {
+        if (chain && !state.tracking.visible(chain)) chain = null;
         const team = chain ? chain.team : 'none';
-        const [x0, y0, x1, y1] = d.b;
+        const [x0, y0, x1, y1] = box;
         const sel = chain && chain === state.selected;
         boxLayer.append(el('rect', {
           x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: 'none', rx: 3 * u,
           stroke: sel ? '#ffd400' : TEAM_STROKE[team], 'stroke-width': (sel ? 4 : 2) * u,
           opacity: chain ? 1 : 0.5,
         }));
-        if (chain && team !== 'none') {
+        if (chain) {
           const label = el('text', {
             x: (x0 + x1) / 2, y: y0 - 4 * u, 'font-size': 14 * u, 'font-weight': 700,
             fill: TEAM_STROKE[team], stroke: '#000', 'stroke-width': 3 * u, 'paint-order': 'stroke', 'text-anchor': 'middle',
           });
-          label.textContent = team === 'ref' ? '無効' : String(chain.label);
+          label.textContent = team === 'ref' ? '無効' : team === 'none' ? '？' : String(chain.label);
           boxLayer.append(label);
         }
       });
@@ -433,14 +436,12 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     video.pause();
     const m = overlay.getScreenCTM();
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
-    const frame = frameAt(video.currentTime);
     // 指は太いので、枠（と上の番号・文字）から少し外れていても、いちばん近い人を選ぶ
     const u = 1 / m.a; // 画面の1px が動画の何px か
     let best = null, bestScore = Infinity;
-    frame.dets.forEach((d, di) => {
-      const chain = state.tracking.keyToChain.get(`${frame.fi}:${di}`);
-      if (!chain) return; // 無効と判定された人もタップで戻せる
-      const [x0, y0, x1, y1] = d.b;
+    state.tracking.boxesAt(video.currentTime).forEach(({ chain, box }) => {
+      // 無効と判定された人もタップで戻せる
+      const [x0, y0, x1, y1] = box;
       const top = y0 - 20 * u; // 枠の上の番号・「無効」の文字も含める
       const dx = Math.max(x0 - p.x, 0, p.x - x1);
       const dy = Math.max(top - p.y, 0, p.y - y1);
@@ -522,6 +523,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       update();
     },
     get result() { return state.result; },
+    get tracking() { return state.tracking; },
+    get teams() { return state.teams; },
     // 解析結果をそのまま読み込む（段階⑤の「読み込み」と動作確認で使う）
     setResult(result, { teams, edits } = {}) {
       state.result = result;
