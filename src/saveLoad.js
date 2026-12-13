@@ -4,7 +4,8 @@ import { getAutosave, putAutosave } from './autosave.js';
 
 const AUTOSAVE_DELAY = 3000; // 最後に変更してから、この時間（ミリ秒）たったら自動保存する
 
-export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, markers }) {
+// scenes：名前を付けた場面の出し入れ { get: () => [...], set: (list) => {} }
+export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, markers, scenes }) {
   let video = null; // いま開いている動画 { name, size, duration, width, height }
   let pending = null; // 動画を開く前に選ばれた保存ファイル（次に開いた動画に当てはめる）
   let applying = false; // 保存ファイルを当てはめている途中（途中の状態を自動保存しない）
@@ -19,6 +20,7 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
       calibration: calibration.points,
       analysis: r ? { result: r, teams: analysis.teams, edits: analysis.edits } : null,
       markers: markers.getState(),
+      scenes: scenes ? scenes.get() : [],
       savedAt: new Date(),
     });
   }
@@ -38,6 +40,7 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
         analysis.clear();
       }
       markers.setState(data.markers);
+      if (scenes) scenes.set(data.scenes || []);
     } finally {
       applying = false;
     }

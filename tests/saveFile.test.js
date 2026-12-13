@@ -90,3 +90,14 @@ test('fmtDuration shows minutes and seconds', () => {
   assert.equal(fmtDuration(13.97), '0:13');
   assert.equal(fmtDuration(272), '4:32');
 });
+
+test('buildSave keeps named scenes', () => {
+  const scenes = [{ name: '速攻①', t0: 1, t1: 4 }];
+  const s = buildSave({ video, calibration, analysis, markers, scenes, savedAt: date });
+  assert.deepEqual(s.scenes, scenes);
+});
+
+test('buildSave defaults scenes to an empty list', () => {
+  const s = buildSave({ video, calibration, analysis, markers, savedAt: date });
+  assert.deepEqual(s.scenes, []);
+});

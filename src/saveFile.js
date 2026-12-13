@@ -7,7 +7,8 @@
 export const SAVE_VERSION = 1; // 保存ファイルの形の版（解析結果の版とは別）
 const APP = 'basket-board';
 
-export function buildSave({ video, calibration, analysis, markers, savedAt }) {
+// scenes：名前を付けて残した場面 [{ name, t0, t1 }]（段階⑤の古いファイルには無いので、無ければ空）
+export function buildSave({ video, calibration, analysis, markers, scenes, savedAt }) {
   return {
     app: APP,
     kind: 'save',
@@ -17,6 +18,7 @@ export function buildSave({ video, calibration, analysis, markers, savedAt }) {
     calibration,
     analysis,
     markers,
+    scenes: scenes || [],
   };
 }
 
