@@ -5,6 +5,7 @@ import { setupPlayer } from './player.js';
 import { setupCalibration } from './calibration.js';
 import { setupAnalysis } from './analysisView.js';
 import { setupSaveLoad } from './saveLoad.js';
+import { setupSceneView } from './sceneView.js';
 
 const $ = (id) => document.getElementById(id);
 const main = $('main');
@@ -61,6 +62,31 @@ const analysis = setupAnalysis({
   calibration,
 });
 
+// ---------- 場面の分析 ----------
+const sceneView = setupSceneView({
+  video: $('video'),
+  board: svg,
+  seekRange: $('seek-range'),
+  main,
+  analysis,
+  ui: {
+    openBtn: $('scene-open'),
+    panel: $('scene-panel'),
+    range: $('scene-range'),
+    startBtn: $('scene-start'),
+    endBtn: $('scene-end'),
+    loopBtn: $('scene-loop'),
+    draw: $('scene-draw'),
+    table: $('scene-table'),
+    saveBtn: $('scene-save'),
+    list: $('scene-list'),
+  },
+  onChange: changed, // 残した場面が変わったら自動保存
+});
+analysis.onChange(() => sceneView.refresh());
+// 場面の分析は作戦盤を使うので、「動画だけ」のときは並べる表示にする
+$('scene-open').addEventListener('click', () => { if (main.classList.contains('mode-video')) setMode('both'); });
+
 // ---------- 保存と読み込み（段階⑤） ----------
 saveLoad = setupSaveLoad({
   saveBtn: $('save-btn'),
@@ -68,6 +94,7 @@ saveLoad = setupSaveLoad({
   calibration,
   analysis,
   markers,
+  scenes: { get: () => sceneView.scenes, set: (list) => sceneView.setScenes(list) },
 });
 calibration.onChange(changed);
 analysis.onChange(changed); // 解析の始まりと終わりも知らせてくる（解析中は保存ボタンを使えなくする）
@@ -82,6 +109,7 @@ setupPlayer({
   emptyMsg: $('video-empty'),
   onLoaded: (w, h, info) => {
     analysis.clear();
+    sceneView.reset();
     calibration.setVideoSize(w, h);
     saveLoad.videoLoaded({ ...info, width: w, height: h });
   },
@@ -103,6 +131,6 @@ modeButtons.forEach((btn) => {
 });
 
 // 開発中だけ、動作確認のために中身を見られるようにする（公開版には入らない）
-if (import.meta.env.DEV) window.__app = { analysis, calibration, markers };
+if (import.meta.env.DEV) window.__app = { analysis, calibration, markers, sceneView };
 
 // 2本指での拡大縮小は、画面のどこでもできるようにしている（指の操作は touch.js で見分ける）

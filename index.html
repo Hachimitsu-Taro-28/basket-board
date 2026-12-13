@@ -29,6 +29,7 @@
     <button id="team-open" class="btn" hidden>🎽 チーム色</button>
     <button id="show-analysis" class="btn" hidden>👁 解析結果</button>
     <button id="boxes-toggle" class="btn" hidden>□ 検出枠</button>
+    <button id="scene-open" class="btn" hidden>📊 場面の分析</button>
   </header>
 
   <!-- チーム色の登録中の案内 -->
@@ -110,6 +111,29 @@
         <span class="track-hint">✏️ 直したい選手を、<b>動画</b>か<b>作戦盤</b>でタップ</span>
         <button id="tr-undo" class="btn" disabled>↶ 元に戻す</button>
       </div>
+      <!-- 場面の分析 -->
+      <div id="scene-panel" hidden>
+        <div class="scene-row">
+          <span id="scene-range">場面：―</span>
+          <button id="scene-start" class="btn">ここから</button>
+          <button id="scene-end" class="btn">ここまで</button>
+          <button id="scene-loop" class="btn">▶ くり返し再生</button>
+        </div>
+        <div class="scene-row">
+          <span class="scene-label-text">作戦盤に出すもの：</span>
+          <div class="seg" id="scene-draw">
+            <button data-v="trail">動いた線</button>
+            <button data-v="heat">ヒートマップ</button>
+            <button data-v="none">なし</button>
+          </div>
+        </div>
+        <table id="scene-table"></table>
+        <p class="scene-note">※ 番号は自動で付けたものです。長い場面では入れ替わることがあります。</p>
+        <div class="scene-row">
+          <button id="scene-save" class="btn">この場面に名前を付けて残す</button>
+          <div id="scene-list"></div>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -132,7 +156,10 @@
   <!-- 再生ボタンとシークバー -->
   <footer class="player">
     <button id="play" class="btn round" disabled aria-label="再生">▶</button>
-    <input id="seek" type="range" min="0" max="0" step="0.01" value="0" disabled>
+    <div class="seek-wrap">
+      <div id="seek-range" hidden></div>
+      <input id="seek" type="range" min="0" max="0" step="0.01" value="0" disabled>
+    </div>
     <span id="time">0:00 / 0:00</span>
   </footer>
 
