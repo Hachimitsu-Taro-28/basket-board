@@ -92,6 +92,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     const bar = $('an-progress');
     bar.removeAttribute('value');
     state.running = true;
+    listeners.forEach((f) => f()); // 解析が始まったことを知らせる（保存ボタンを使えなくする）
     state.stop = false;
 
     let wakeLock = null;
@@ -142,6 +143,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       $('an-stop').textContent = '閉じる';
     } finally {
       state.running = false;
+      listeners.forEach((f) => f()); // 解析が終わったことを知らせる
       try { detector && detector.dispose(); } catch { /* なし */ }
       try { wakeLock && wakeLock.release(); } catch { /* なし */ }
     }

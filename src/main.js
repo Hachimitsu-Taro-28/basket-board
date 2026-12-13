@@ -4,9 +4,12 @@ import { createMarkers } from './markers.js';
 import { setupPlayer } from './player.js';
 import { setupCalibration } from './calibration.js';
 import { setupAnalysis } from './analysisView.js';
+import { setupSaveLoad } from './saveLoad.js';
 
 const $ = (id) => document.getElementById(id);
 const main = $('main');
+let saveLoad = null; // 段階⑤（下で作る）。作業内容が変わるたびに知らせて自動保存する
+const changed = () => saveLoad && saveLoad.changed();
 
 // ---------- 作戦盤 ----------
 const svg = $('court');
@@ -15,6 +18,7 @@ drawCourt(svg);
 const deleteBtn = $('delete');
 const markers = createMarkers(svg, {
   onSelectChange: (m) => { deleteBtn.disabled = !m; },
+  onChange: changed,
 });
 
 $('add-a').addEventListener('click', () => markers.addNew('a'));
@@ -57,6 +61,17 @@ const analysis = setupAnalysis({
   calibration,
 });
 
+// ---------- 保存と読み込み（段階⑤） ----------
+saveLoad = setupSaveLoad({
+  saveBtn: $('save-btn'),
+  openInput: $('open-file'),
+  calibration,
+  analysis,
+  markers,
+});
+calibration.onChange(changed);
+analysis.onChange(changed); // 解析の始まりと終わりも知らせてくる（解析中は保存ボタンを使えなくする）
+
 // ---------- 動画 ----------
 setupPlayer({
   video: $('video'),
@@ -65,8 +80,12 @@ setupPlayer({
   seek: $('seek'),
   timeLabel: $('time'),
   emptyMsg: $('video-empty'),
-  onLoaded: (w, h) => { analysis.clear(); calibration.setVideoSize(w, h); },
-  onError: () => { analysis.clear(); calibration.clearVideo(); },
+  onLoaded: (w, h, info) => {
+    analysis.clear();
+    calibration.setVideoSize(w, h);
+    saveLoad.videoLoaded({ ...info, width: w, height: h });
+  },
+  onError: () => { analysis.clear(); calibration.clearVideo(); saveLoad.videoCleared(); },
 });
 
 // ---------- 表示の切り替え（並べる／動画だけ／作戦盤だけ） ----------
