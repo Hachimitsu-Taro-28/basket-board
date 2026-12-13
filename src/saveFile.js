@@ -38,9 +38,10 @@ export function videoMatches(saved, current) {
     && saved.width === current.width && saved.height === current.height;
 }
 
-// 自動保存で動画を見分けるための名前
-export function videoKey({ name, size, duration }) {
-  return `${name}|${size}|${duration.toFixed(1)}`;
+// 自動保存で動画を見分けるための名前（長さと画素数）。
+// iPadの写真の選び方によっては、同じ動画でもファイル名や大きさが毎回変わることがあるので使わない
+export function videoKey({ duration, width, height }) {
+  return `${duration.toFixed(1)}|${width}x${height}`;
 }
 
 // 「動画の名前_作戦盤_日付-時刻.json」

@@ -127,7 +127,8 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
         const saved = await getAutosave(key);
         if (!saved || !video || videoKey(video) !== key) return; // 待っている間に別の動画が開かれた
         const hasWork = (saved.calibration && saved.calibration.length > 0) || saved.analysis;
-        if (hasWork && confirm(`前回の続き（${stamp(saved.savedAt)}に自動保存）から始めますか？`)) {
+        const name = saved.video && saved.video.name ? `${saved.video.name}、` : '';
+        if (hasWork && confirm(`前回の続き（${name}${stamp(saved.savedAt)}に自動保存）から始めますか？`)) {
           loading = false;
           apply(saved);
         }

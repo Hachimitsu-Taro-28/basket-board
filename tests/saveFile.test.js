@@ -66,8 +66,11 @@ test('videoMatches rejects a different picture size', () => {
   assert.equal(videoMatches(video, { ...video, width: 1920 }), false);
 });
 
-test('videoKey joins name, size and length', () => {
-  assert.equal(videoKey({ name: 'a.mov', size: 10, duration: 13.97 }), 'a.mov|10|14.0');
+test('videoKey uses length and picture size, not the file name or file size', () => {
+  // iPadの写真の選び方によっては、同じ動画でも名前や大きさが毎回変わることがあるため
+  const k = videoKey({ name: 'a.mov', size: 10, duration: 13.97, width: 1036, height: 720 });
+  assert.equal(k, '14.0|1036x720');
+  assert.equal(videoKey({ name: 'trim.B12.MOV', size: 99, duration: 13.97, width: 1036, height: 720 }), k);
 });
 
 test('saveFileName uses the video name and the date', () => {
