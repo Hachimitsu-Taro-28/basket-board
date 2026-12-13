@@ -1,4 +1,5 @@
 // 作戦盤の上のマーカー（追加・削除・指で動かす）
+import { onTap, onMultiTouch, multiTouch } from './touch.js';
 import { el } from './court.js';
 
 export const TEAMS = {
@@ -96,14 +97,15 @@ export function createMarkers(svg, { onSelectChange } = {}) {
     let start = null;
     let offset = null;
     let moved = false;
+    let origin = null;
 
     m.g.addEventListener('pointerdown', (e) => {
-      if (pointerId !== null) return; // 1本の指だけで操作
-      e.preventDefault();
+      if (pointerId !== null || multiTouch()) return; // 1本の指だけで操作
       e.stopPropagation();
       pointerId = e.pointerId;
       const p = toCourt(e.clientX, e.clientY);
       offset = { x: m.x - p.x, y: m.y - p.y };
+      origin = { x: m.x, y: m.y };
       start = { x: e.clientX, y: e.clientY };
       moved = false;
       // 指がマーカーの外に出ても動かし続けられるようにする
@@ -131,13 +133,20 @@ export function createMarkers(svg, { onSelectChange } = {}) {
       if (!moved) select(selected === m ? null : m); // タップなら選択／選択解除
     };
     m.g.addEventListener('pointerup', end);
-    m.g.addEventListener('pointercancel', end);
+    // 2本指の拡大縮小が始まったら、動かしかけたマーカーは元の場所に戻す
+    const cancel = () => {
+      if (pointerId === null) return;
+      pointerId = null;
+      m.g.classList.remove('dragging');
+      m.x = origin.x; m.y = origin.y;
+      place(m);
+    };
+    m.g.addEventListener('pointercancel', cancel);
+    onMultiTouch(cancel);
   }
 
   // コートの何もないところをタップしたら選択解除
-  svg.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.marker')) select(null);
-  });
+  onTap(svg, () => select(null), (e) => !e.target.closest('.marker'));
 
   function reset() {
     markers.slice().forEach(remove);

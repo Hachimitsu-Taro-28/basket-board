@@ -7,26 +7,48 @@
 //
 // 手動で直した内容（edits）は「どの時刻のどの人か」(キー "枚目:何人目") に記録するので、
 // 位置合わせを直して計算し直しても消えない。
-import { colorDist } from './colors.js';
-import { COURT_MARGIN } from './analysis.js';
+import { paletteDist } from './colors.js';
 
 const MAX_SPEED = 9; // 人が走る速さの上限（m/秒）
 const KEEP_MISSING_SEC = 1.0; // 見失ってもこの時間はトラックを残す
 const STITCH_GAP_SEC = 2.5; // この時間以内の途切れはつなぎ直す
 const UNKNOWN_COLOR_DIST = 32; // 登録したどの色からもこれ以上違えば「不明」
 
-export function classify(color, teams) {
-  if (!color) return 'none';
-  let best = 'none', bestD = Infinity;
+// 登録した見本の形：{ c: 胴体の色, c2: パンツの色 }（古い形の「色だけ」にも対応）
+const sampleOf = (s) => (Array.isArray(s) ? { c: s } : s);
+// 色の組み合わせ（なければ1色だけの組み合わせとして扱う）
+const pal = (p, c) => p || (c ? [[...c, 100]] : null);
+
+const SURE_MARGIN = 8; // 1番近いチームと2番目のチームの色の差がこれ以上なら「はっきりしている」
+
+// 人（胴体の色 c と、あればパンツの色 c2）を、いちばん近い見本のチームに分ける
+// sure：2番目に近いチームとの差が大きい（ボールや影で服が隠れていない）とき true
+export function classifyDetail(det, teams) {
+  if (!det || !det.c) return { cls: 'none', sure: false };
+  const dist = {};
   for (const k of ['a', 'b', 'ref']) {
-    for (const ref of teams[k] || []) {
-      const d = colorDist(color, ref);
-      if (d < bestD) { bestD = d; best = k; }
+    dist[k] = Infinity;
+    for (const raw of teams[k] || []) {
+      const s = sampleOf(raw);
+      let d = paletteDist(pal(det.p, det.c), pal(s.p, s.c));
+      // パンツの色も比べる（白いユニフォームと、灰色のシャツ＋黒いズボンの審判を見分けやすくなる）
+      const dp2 = pal(det.p2, det.c2), sp2 = pal(s.p2, s.c2);
+      if (dp2 && sp2) d = 0.6 * d + 0.4 * paletteDist(dp2, sp2);
+      dist[k] = Math.min(dist[k], d);
     }
   }
-  return bestD <= UNKNOWN_COLOR_DIST ? best : 'none';
+  const order = ['a', 'b', 'ref'].sort((p, q) => dist[p] - dist[q]);
+  if (dist[order[0]] > UNKNOWN_COLOR_DIST) return { cls: 'none', sure: false };
+  return { cls: order[0], sure: dist[order[1]] - dist[order[0]] >= SURE_MARGIN };
+}
+export function classify(det, teams) {
+  return classifyDetail(det, teams).cls;
 }
 
+const TRACK_MARGIN = 2.5; // コートの外側この距離（m）までの人は追う（スローインの選手など）。作戦盤に出すのはコートの中にいる間だけ
+const BOARD_MARGIN = 0.4; // 作戦盤に出すのは、コートの線からこの距離（m）の内側にいるとき
+const insideCourt = (x, y, m = BOARD_MARGIN) => x >= -m && x <= 15 + m && y >= -m && y <= 14 + m;
+const HOLD_GAP_SEC = 1.0; // 見失っている間も作戦盤にマーカーを残すのは、この時間までの途切れ
 const MIN_SHOW_SEC = 0.6; // これより短くしか見つからなかった人は、見間違いとして出さない
 const known = (c) => c === 'a' || c === 'b' || c === 'ref';
 
@@ -77,16 +99,24 @@ export function buildTracks(result, calibration, teams, edits) {
         const [x0, , x1, y1] = d.b;
         const p = calibration.videoToCourt({ x: (x0 + x1) / 2, y: y1 });
         if (!p || !isFinite(p.x) || !isFinite(p.y)) return;
-        if (p.x < -COURT_MARGIN || p.x > 15 + COURT_MARGIN || p.y < -COURT_MARGIN || p.y > 14 + COURT_MARGIN) return;
+        if (!insideCourt(p.x, p.y, TRACK_MARGIN)) return;
         x = p.x; y = p.y;
       }
-      const cls = e.team || (teamsReady ? classify(d.c, teams) : 'none');
-      list.push({ fi, di, key, t: f.t, x, y, cls, manualTeam: !!e.team, label: e.label, edited: e.x != null, hasEdit: Object.keys(e).length > 0, s: d.s, box: d.b });
+      const cd = e.team ? { cls: e.team, sure: true } : teamsReady ? classifyDetail(d, teams) : { cls: 'none', sure: false };
+      const cls = cd.cls;
+      list.push({ fi, di, key, t: f.t, x, y, cls, sure: cd.sure, manualTeam: !!e.team, label: e.label, edited: e.x != null, hasEdit: Object.keys(e).length > 0, s: d.s, box: d.b });
     });
     return dedupe(list);
   });
 
   // ---------- 2. となりの時刻どうしをつなぐ ----------
+  // 色の票：手動で決めた＝100票、はっきりした色＝1票、はっきりしない色＝0.3票
+  const vote = (d) => (d.manualTeam ? 100 : d.sure ? 1 : 0.3);
+  // トラックのチームがはっきりしているか（いちばん多い色が、2番目の倍以上の票）
+  const trackSure = (tr) => {
+    const v = Object.values(tr.votes).sort((p, q) => q - p);
+    return (v[0] || 0) >= 1 && (v[0] || 0) >= 2 * (v[1] || 0);
+  };
   const tracks = [];
   let active = [];
   const keepFrames = Math.max(1, Math.round(KEEP_MISSING_SEC * fps));
@@ -113,8 +143,10 @@ export function buildTracks(result, calibration, teams, edits) {
         cost += 1.5 * Math.abs(Math.log(ratio)) + 0.8 * img;
         if (known(tcls) && known(d.cls) && tcls !== d.cls) {
           if (d.manualTeam) return; // 手動で決めたチームは絶対に混ぜない
-          if (tcls !== 'ref' && d.cls !== 'ref') return; // 赤と青は混ぜない（相手チームに乗り移らない）
-          cost += 2.5;
+          // 赤と青は混ぜない（相手チームに乗り移らない）。
+          // ただし色がはっきりしないとき（ボールを持って服が隠れた・影など）は、見間違いの可能性があるので少し不利にするだけ
+          if (tcls !== 'ref' && d.cls !== 'ref' && d.sure && trackSure(tr)) return;
+          cost += d.sure ? 2.5 : 1.2;
         }
         pairs.push([cost, tr, j]);
       });
@@ -134,13 +166,13 @@ export function buildTracks(result, calibration, teams, edits) {
       tr.vy = tr.pts.length > 1 ? 0.5 * tr.vy + 0.5 * vy : vy;
       tr.pts.push(d);
       tr.miss = 0;
-      if (known(d.cls)) tr.votes[d.cls] = (tr.votes[d.cls] || 0) + (d.manualTeam ? 100 : 1);
+      if (known(d.cls)) tr.votes[d.cls] = (tr.votes[d.cls] || 0) + vote(d);
     }
     for (const tr of active) if (!usedT.has(tr)) tr.miss++;
     list.forEach((d, j) => {
       if (usedD.has(j)) return;
       const tr = { pts: [d], vx: 0, vy: 0, miss: 0, votes: {} };
-      if (known(d.cls)) tr.votes[d.cls] = d.manualTeam ? 100 : 1;
+      if (known(d.cls)) tr.votes[d.cls] = vote(d);
       active.push(tr);
       tracks.push(tr);
     });
@@ -205,15 +237,18 @@ export function buildTracks(result, calibration, teams, edits) {
   }
 
   const minPts = Math.max(3, Math.round(MIN_SHOW_SEC * fps));
-  // コートの線の外にいる時間が長い人（ベンチ・係・カメラマンなど）は出さない
-  const outside = (p) => p.x < -0.1 || p.x > 15.1 || p.y < -0.1 || p.y > 14.1;
-  for (const c of chains) c.offCourt = c.pts.filter(outside).length > c.pts.length * 0.6;
-  const visible = (c) => c.pts.some((p) => p.hasEdit) || (c.pts.length >= minPts && !c.offCourt);
+  for (const c of chains) {
+    c.edited = c.pts.some((p) => p.hasEdit);
+    c.everInside = c.pts.some((p) => insideCourt(p.x, p.y));
+  }
+  // とても短くしか見つからなかった人は見間違いとして出さない
+  const visible = (c) => c.edited || c.pts.length >= minPts;
 
   // ---------- 4. 番号を付ける（同じ時間に重ならない範囲で、小さい番号から使い回す）----------
   chains.sort((a, b) => a.start - b.start);
   for (const team of ['a', 'b', 'none']) {
-    const list = chains.filter((c) => c.team === team && visible(c));
+    // 一度もコートに入らない人（ベンチ・係など）には番号を付けない
+    const list = chains.filter((c) => c.team === team && visible(c) && (c.everInside || c.edited));
     const overlaps = (a, b) => a.start <= b.end + 0.5 && a.end >= b.start - 0.5;
     // 同じ時間に同じ番号が2人いたら、短いほうの番号を付け直す（手直しでつながり方が変わったとき用）
     const kept = [];
@@ -240,6 +275,26 @@ export function buildTracks(result, calibration, teams, edits) {
   const keyToChain = new Map();
   for (const c of chains) for (const p of c.pts) keyToChain.set(p.key, c);
 
+  // チェーン c の時刻 t の位置（前後の点からなめらかに）
+  // held：その時刻には見つかっておらず、前後の位置から推し量っている
+  function posAt(c, t) {
+    const pts = c.pts;
+    let i = 0;
+    while (i < pts.length - 1 && pts[i + 1].t <= t) i++;
+    const a = pts[i], b = pts[i + 1];
+    const near = Math.abs(a.t - t) <= dt * 0.6 || (b && Math.abs(b.t - t) <= dt * 0.6);
+    const held = !near && (!b || b.t - a.t > HOLD_GAP_SEC);
+    let x = c.sx[i], y = c.sy[i];
+    if (i < pts.length - 1 && t > pts[i].t) {
+      const r = (t - pts[i].t) / (pts[i + 1].t - pts[i].t);
+      x += (c.sx[i + 1] - x) * r;
+      y += (c.sy[i + 1] - y) * r;
+    }
+    return { x, y, held };
+  }
+  // 作戦盤に出すか：コートの中にいる間だけ（作戦盤で動かせる範囲 ±0.5m より少し広く見る）
+  const onBoard = (c, p) => insideCourt(p.x, p.y, c.edited ? 0.6 : BOARD_MARGIN);
+
   return {
     chains,
     keyToChain,
@@ -263,7 +318,7 @@ export function buildTracks(result, calibration, teams, edits) {
         } else if (Math.abs(t - a.t) <= dt * 0.5) box = a.box;
         else if (b && Math.abs(b.t - t) <= dt * 0.5) box = b.box;
         else continue; // 見つかっていない時間（途切れの間）は枠を出さない
-        out.push({ chain: c, box });
+        out.push({ chain: c, box, outside: !onBoard(c, posAt(c, t)) });
       }
       return out;
     },
@@ -273,15 +328,9 @@ export function buildTracks(result, calibration, teams, edits) {
       for (const c of chains) {
         if (!visible(c)) continue;
         if (t < c.start - dt * 0.6 || t > c.end + dt * 0.6) continue;
-        const pts = c.pts;
-        let i = 0;
-        while (i < pts.length - 1 && pts[i + 1].t <= t) i++;
-        let x = c.sx[i], y = c.sy[i];
-        if (i < pts.length - 1 && t > pts[i].t) {
-          const r = (t - pts[i].t) / (pts[i + 1].t - pts[i].t);
-          x += (c.sx[i + 1] - x) * r;
-          y += (c.sy[i + 1] - y) * r;
-        }
+        const { x, y, held } = posAt(c, t);
+        if (held) continue; // 長く見失っている間は出さない（重なって隠れた人の、古い位置のマーカーが残らないように）
+        if (!onBoard(c, { x, y })) continue; // コートの外にいる間は作戦盤に出さない
         out.push({ chain: c, team: c.team, label: c.label, x, y });
       }
       // 同じチームのマーカーがほぼ同じ場所に2つあるときは、長く追えている方だけ出す

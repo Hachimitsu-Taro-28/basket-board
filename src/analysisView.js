@@ -1,4 +1,5 @@
 // 段階③④の画面：解析の設定・進み具合、チーム色の登録、追跡結果の表示と手直し
+import { onTap, onMultiTouch, multiTouch } from './touch.js';
 import { el } from './court.js';
 import { analyzeVideo } from './analysis.js';
 import { buildTracks } from './tracking.js';
@@ -199,7 +200,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   });
 
   function chips(list) {
-    return list.map((c) => `<span class="chip" style="background:rgb(${labToRgb(c).join(',')})"></span>`).join('');
+    return list.map((s) => `<span class="chip" style="background:rgb(${labToRgb(s.c || s).join(',')})"></span>`).join('');
   }
   function renderTeamBar() {
     const t = state.teams;
@@ -210,9 +211,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   }
 
   // 動画の上をタップ → その位置の人の服の色を登録
-  overlay.addEventListener('pointerdown', (e) => {
-    if (!state.picking || calibration.active || !state.result) return;
-    e.preventDefault();
+  onTap(overlay, (e) => {
     const m = overlay.getScreenCTM();
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
     const frame = frameAt(video.currentTime);
@@ -226,12 +225,12 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     }
     if (!best || !best.c) { flash('そこには選手が見つかっていません。選手の体をタップしてください。'); return; }
     const team = pick.get();
-    state.teams[team].push(best.c);
+    state.teams[team].push({ c: best.c, c2: best.c2 || null, p: best.p || null, p2: best.p2 || null });
     if (team === 'a' && state.teams.b.length === 0) pick.set('b');
     else if (team === 'b' && state.teams.ref.length === 0 && state.teams.a.length > 0) pick.set('ref');
     recompute();
     renderTeamBar();
-  });
+  }, () => state.picking && !calibration.active && !!state.result);
 
   function flash(msg) {
     const t = $('team-text');
@@ -292,7 +291,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       const items = state.picking
         ? (() => { const f = frameAt(t); return f.dets.map((d, di) => ({ chain: state.tracking.keyToChain.get(`${f.fi}:${di}`), box: d.b })); })()
         : state.tracking.boxesAt(t);
-      items.forEach(({ chain, box }) => {
+      items.forEach(({ chain, box, outside }) => {
         if (chain && !state.tracking.visible(chain)) chain = null;
         const team = chain ? chain.team : 'none';
         const [x0, y0, x1, y1] = box;
@@ -300,9 +299,11 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
         boxLayer.append(el('rect', {
           x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: 'none', rx: 3 * u,
           stroke: sel ? '#ffd400' : TEAM_STROKE[team], 'stroke-width': (sel ? 4 : 2) * u,
-          opacity: chain ? 1 : 0.5,
+          opacity: chain && !outside ? 1 : 0.5,
+          // コートの外にいる人（スローインの選手・ベンチなど）は点線。タップすればチームを決められる
+          'stroke-dasharray': outside && !sel ? `${5 * u} ${4 * u}` : 'none',
         }));
-        if (chain) {
+        if (chain && (!outside || sel)) {
           const label = el('text', {
             x: (x0 + x1) / 2, y: y0 - 4 * u, 'font-size': 14 * u, 'font-weight': 700,
             fill: TEAM_STROKE[team], stroke: '#000', 'stroke-width': 3 * u, 'paint-order': 'stroke', 'text-anchor': 'middle',
@@ -351,11 +352,15 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     menu.hidden = false;
     renderTools();
     // 指で隠れないよう、タップした場所の横に出す（画面からはみ出さないように）
+    // 拡大しているときは、いま見えている範囲の中に出す
+    const vv = window.visualViewport;
+    const L = vv ? vv.offsetLeft : 0, T = vv ? vv.offsetTop : 0;
+    const W = vv ? vv.width : window.innerWidth, H = vv ? vv.height : window.innerHeight;
     const w = menu.offsetWidth, h = menu.offsetHeight;
     let left = clientX + 24;
-    if (left + w > window.innerWidth - 8) left = clientX - w - 24;
-    left = Math.max(8, Math.min(window.innerWidth - w - 8, left));
-    const top = Math.max(8, Math.min(window.innerHeight - h - 8, clientY - h / 2));
+    if (left + w > L + W - 8) left = clientX - w - 24;
+    left = Math.max(L + 8, Math.min(L + W - w - 8, left));
+    const top = Math.max(T + 8, Math.min(T + H - h - 8, clientY - h / 2));
     menu.style.left = `${left}px`;
     menu.style.top = `${top}px`;
     update();
@@ -429,10 +434,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   });
 
   // 動画の上の選手をタップしても選べるようにする
-  overlay.addEventListener('pointerdown', (e) => {
-    if (state.picking || calibration.active || !state.tracking || !state.show) return;
-    if (!e.isPrimary || performance.now() - lastOpen < 400) return; // 2本指・続けてのタップで2回反応しないように
-    e.preventDefault();
+  onTap(overlay, (e) => {
+    if (performance.now() - lastOpen < 400) return; // 続けてのタップで2回反応しないように
     video.pause();
     const m = overlay.getScreenCTM();
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
@@ -453,14 +456,14 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     });
     if (best) openMenu(best, e.clientX, e.clientY);
     else if (state.selected) closeMenu();
-  });
+  }, () => !state.picking && !calibration.active && !!state.tracking && state.show);
 
   // ---------- マーカーをタップ（選ぶ）・ドラッグ（位置を直す） ----------
   const toCourt = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform(board.getScreenCTM().inverse());
 
   boardLayer.addEventListener('pointerdown', (e) => {
     const g = e.target.closest('.track-marker');
-    if (!g || drag) return;
+    if (!g || drag || multiTouch()) return;
     e.preventDefault();
     e.stopPropagation();
     video.pause();
@@ -486,12 +489,13 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     else openMenu(d.chain, e.clientX, e.clientY); // タップならメニューを出す
   };
   boardLayer.addEventListener('pointerup', endDrag);
-  boardLayer.addEventListener('pointercancel', endDrag);
+  // 2本指の拡大縮小が始まったら、動かしかけたマーカーは元に戻す
+  const cancelDrag = () => { if (!drag) return; drag = null; render(); };
+  boardLayer.addEventListener('pointercancel', cancelDrag);
+  onMultiTouch(cancelDrag);
 
   // 何もないところをタップしたら選択を外す
-  board.addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.track-marker') && state.selected) closeMenu();
-  });
+  onTap(board, () => closeMenu(), (e) => !e.target.closest('.track-marker') && !!state.selected);
 
   // いまの時刻の近くの点を動かし、そのあと1秒かけて元の位置へなめらかに戻す
   function moveChain(c, dx, dy) {

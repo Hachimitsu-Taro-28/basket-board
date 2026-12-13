@@ -3,14 +3,15 @@
 // 記録するのは動画の上の枠（ピクセル）だけ。コート上の位置は表示するときに
 // 位置合わせを使って計算するので、あとから位置合わせを直しても解析し直さなくてよい。
 
-import { torsoColor } from './colors.js';
+import { torsoColor, shortsColor, torsoPalette, shortsPalette } from './colors.js';
 
 export const COURT_MARGIN = 0.7; // コートの外側この距離（m）までは「コートの中の人」とみなす
 
 // 動画の中で、コート（＋少し外側）が映っている範囲を求める。AIにはこの範囲だけを見せる
 export function courtRegion(calibration, vw, vh) {
   const corners = [
-    { x: -1.5, y: -1.5 }, { x: 16.5, y: -1.5 }, { x: 16.5, y: 15.5 }, { x: -1.5, y: 15.5 },
+    // スローインの選手はコートの線から2mくらい外に立つので、まわり3mまで解析する
+    { x: -3, y: -3 }, { x: 18, y: -3 }, { x: 18, y: 17 }, { x: -3, y: 17 },
   ].map((p) => calibration.courtToVideo(p));
   if (corners.some((p) => !p || p.w <= 0 || !isFinite(p.x))) return { x: 0, y: 0, w: vw, h: vh };
   let x0 = Math.min(...corners.map((p) => p.x)), x1 = Math.max(...corners.map((p) => p.x));
@@ -73,13 +74,16 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
           b: [p.xmin + roi.x, p.ymin + roi.y, p.xmax + roi.x, p.ymax + roi.y].map((n) => Math.round(n)),
           s: Math.round(p.score * 100) / 100,
           c: torsoColor(ctx, p), // 胴体の色（チーム分けに使う）
+          c2: shortsColor(ctx, p), // パンツの色（審判との見分けに使う）
+          p: torsoPalette(ctx, p), // 胴体の色の組み合わせ（腕やボールで隠れても見分けやすい）
+          p2: shortsPalette(ctx, p),
         })),
       });
       const elapsed = (performance.now() - started) / 1000;
       onProgress && onProgress({ done: i + 1, total, secondsLeft: (elapsed / (i + 1)) * (total - i - 1) });
     }
 
-    return { version: 2, fps, duration, videoW: vw, videoH: vh, roi, frames };
+    return { version: 3, fps, duration, videoW: vw, videoH: vh, roi, frames };
   } finally {
     v.removeAttribute('src');
     v.load();

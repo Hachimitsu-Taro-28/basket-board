@@ -1,4 +1,5 @@
 // 段階②：動画の上で4点（以上）をタップして、動画とコートの位置を合わせる
+import { onMultiTouch, multiTouch } from './touch.js';
 import { el, LANDMARKS, DEFAULT_LANDMARK_ORDER, courtPolylines } from './court.js';
 import { computeHomography, applyH, invert3, hasGeneralPosition } from './homography.js';
 
@@ -248,11 +249,11 @@ export function setupCalibration({ video, overlay, loupe, board, main, ui }) {
   }
 
   overlay.addEventListener('pointerdown', (e) => {
-    if (!st.active || drag || !st.vw) return;
-    e.preventDefault();
+    if (!st.active || drag || !st.vw || multiTouch()) return;
     const p = toVideo(e);
     let id = nearestPoint(p, GRAB_RADIUS * unit());
     let offset = { x: 0, y: 0 };
+    const before = { current: st.current, point: id ? st.points.get(id) : (st.current ? st.points.get(st.current) : undefined) };
 
     if (id) {
       // 置いてある点をつかむ（指の位置とのずれを保つ）
@@ -268,7 +269,7 @@ export function setupCalibration({ video, overlay, loupe, board, main, ui }) {
       return;
     }
 
-    drag = { id, offset, pointerId: e.pointerId };
+    drag = { id, offset, pointerId: e.pointerId, before };
     try { overlay.setPointerCapture(e.pointerId); } catch { /* なくても動く */ }
     if (id) st.test = null;
     update();
@@ -295,7 +296,21 @@ export function setupCalibration({ video, overlay, loupe, board, main, ui }) {
     update();
   };
   overlay.addEventListener('pointerup', endDrag);
-  overlay.addEventListener('pointercancel', endDrag);
+  // 2本指の拡大縮小が始まったら、動かしかけた点は元の場所に戻す
+  const cancelDrag = () => {
+    if (!drag) return;
+    const { id, before } = drag;
+    drag = null;
+    loupe.hidden = true;
+    if (id) {
+      if (before.point) st.points.set(id, before.point); else st.points.delete(id);
+      st.current = before.current;
+    }
+    st.test = null;
+    update();
+  };
+  overlay.addEventListener('pointercancel', cancelDrag);
+  onMultiTouch(cancelDrag);
 
   new ResizeObserver(renderOverlay).observe(overlay);
 
