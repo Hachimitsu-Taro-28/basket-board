@@ -48,6 +48,9 @@ export function classify(det, teams) {
 const TRACK_MARGIN = 2.5; // コートの外側この距離（m）までの人は追う（スローインの選手など）。作戦盤に出すのはコートの中にいる間だけ
 const BOARD_MARGIN = 0.4; // 作戦盤に出すのは、コートの線からこの距離（m）の内側にいるとき
 const insideCourt = (x, y, m = BOARD_MARGIN) => x >= -m && x <= 15 + m && y >= -m && y <= 14 + m;
+// 違うチームの2人（審判と選手など）が重なって枠が1つしかないとき、2人の「その枠らしさ」の差が
+// これより小さければ、どちらにも付けずに、離れてから決め直す（入れ替わらないように）
+const OVERLAP_MARGIN = 1.5;
 const HOLD_GAP_SEC = 1.0; // 見失っている間も作戦盤にマーカーを残すのは、この時間までの途切れ
 const MIN_SHOW_SEC = 0.6; // これより短くしか見つからなかった人は、見間違いとして出さない
 const known = (c) => c === 'a' || c === 'b' || c === 'ref';
@@ -143,9 +146,10 @@ export function buildTracks(result, calibration, teams, edits) {
         cost += 1.5 * Math.abs(Math.log(ratio)) + 0.8 * img;
         if (known(tcls) && known(d.cls) && tcls !== d.cls) {
           if (d.manualTeam) return; // 手動で決めたチームは絶対に混ぜない
-          // 赤と青は混ぜない（相手チームに乗り移らない）。
-          // ただし色がはっきりしないとき（ボールを持って服が隠れた・影など）は、見間違いの可能性があるので少し不利にするだけ
-          if (tcls !== 'ref' && d.cls !== 'ref' && d.sure && trackSure(tr)) return;
+          // 違うチーム（赤・青・無効）は混ぜない（相手チームや審判に乗り移らない）。
+          // ただし色がはっきりしないとき（ボールを持って服が隠れた・影・2人が重なったなど）は、
+          // 見間違いの可能性があるので少し不利にするだけ
+          if (d.sure && trackSure(tr)) return;
           cost += d.sure ? 2.5 : 1.2;
         }
         pairs.push([cost, tr, j]);
@@ -153,9 +157,26 @@ export function buildTracks(result, calibration, teams, edits) {
     }
     pairs.sort((p, q) => p[0] - q[0]);
     const usedT = new Set(), usedD = new Set();
-    for (const [, tr, j] of pairs) {
+    const chosen = [];
+    for (const [cost, tr, j] of pairs) {
       if (usedT.has(tr) || usedD.has(j)) continue;
       usedT.add(tr); usedD.add(j);
+      chosen.push([cost, tr, j]);
+    }
+    // 重なって見えている2人の取り合い：枠をもらえなかった違うチームの人も、ほとんど同じくらいその枠に
+    // 合っていたら、2人が重なっていて見分けられない。どちらにも付けず、離れて見えるようになってから決め直す
+    // （同じチームどうしは、ゴール下などでいつも近くにいるので対象にしない）
+    const dropped = new Set();
+    for (const [cost, tr, j] of chosen) {
+      const d = list[j];
+      if (d.hasEdit) continue; // 手で直した枠は迷わない
+      const team = majorityTeam(tr.votes);
+      const rival = pairs.some(([c2, tr2, j2]) => j2 === j && tr2 !== tr && !usedT.has(tr2)
+        && c2 < cost + OVERLAP_MARGIN && majorityTeam(tr2.votes) !== team);
+      if (rival) dropped.add(tr);
+    }
+    for (const [, tr, j] of chosen) {
+      if (dropped.has(tr)) { usedT.delete(tr); continue; } // 枠 j は usedD に残す（新しい人として数えない）
       const d = list[j];
       const last = tr.pts[tr.pts.length - 1];
       const gap = d.t - last.t || dt;
