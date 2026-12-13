@@ -32,6 +32,7 @@ export function collectTracks(positionsAt, t0, t1, fps) {
 }
 
 const KMH = 3.6; // m/秒 → km/時
+const MAX_HUMAN_SPEED = 10; // m/秒（36km/時）。これより速い動きは、追跡が別の人に乗り移った見間違いとして数えない
 const tKey = (t) => Math.round(t * 1000);
 
 export function computeStats(tracks, { maxGap = 1.0 } = {}) {
@@ -52,6 +53,7 @@ export function computeStats(tracks, { maxGap = 1.0 } = {}) {
       const dt = q.t - p.t;
       if (dt <= 0 || dt > maxGap) continue; // 長い途切れをまたいだ移動は数えない
       const d = Math.hypot(q.x - p.x, q.y - p.y);
+      if (d / dt > MAX_HUMAN_SPEED) continue;
       distance += d;
       time += dt;
       maxSpeed = Math.max(maxSpeed, d / dt);

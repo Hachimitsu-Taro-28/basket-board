@@ -90,3 +90,12 @@ test('heatGrid with no points is all zero', () => {
   const g = heatGrid([]);
   assert.ok(g.values.every((x) => x === 0));
 });
+
+test('computeStats ignores impossible jumps (tracking glitches)', () => {
+  // 0.5秒で8m（16m/秒・57.6km/h）は人には無理なので、追跡の乗り移りとみなして数えない
+  const tr = track('A', 'a', 1, [[0, 0, 0], [0.5, 1, 0], [1.0, 9, 0], [1.5, 10, 0]]);
+  const { rows } = computeStats([tr]);
+  close(rows[0].distance, 2);
+  close(rows[0].maxSpeed, 7.2);
+  close(rows[0].avgSpeed, 7.2);
+});
