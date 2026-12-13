@@ -38,6 +38,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   const quality = setupSeg($('an-quality'), 'fast');
   const fps = setupSeg($('an-fps'), '3', () => updateEstimate());
 
+  const listeners = []; // 解析結果・チーム色・手直しが変わったときに知らせる先（自動保存用）
   const state = {
     result: null,
     teams: { a: [], b: [], ref: [] },
@@ -161,6 +162,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     }
     state.lastT = -1;
     update();
+    listeners.forEach((f) => f());
   }
 
   // ================= チーム色の登録（段階④） =================
@@ -529,10 +531,13 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     get result() { return state.result; },
     get tracking() { return state.tracking; },
     get teams() { return state.teams; },
+    get edits() { return state.edits; },
+    get busy() { return state.running; }, // 解析の途中
+    onChange: (f) => listeners.push(f),
     // 解析結果をそのまま読み込む（段階⑤の「読み込み」と動作確認で使う）
     setResult(result, { teams, edits } = {}) {
       state.result = result;
-      state.teams = teams || { a: [], b: [], ref: [] };
+      state.teams = { a: [], b: [], ref: [], ...(teams || {}) };
       state.edits = edits || {};
       state.undo = [];
       state.selected = null;

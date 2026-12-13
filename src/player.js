@@ -2,6 +2,7 @@
 
 export function setupPlayer({ video, fileInput, playBtn, seek, timeLabel, emptyMsg, onLoaded, onError }) {
   let currentUrl = null;
+  let currentFile = null;
   let seeking = false;
 
   fileInput.addEventListener('change', () => {
@@ -9,6 +10,7 @@ export function setupPlayer({ video, fileInput, playBtn, seek, timeLabel, emptyM
     if (!file) return;
     if (currentUrl) URL.revokeObjectURL(currentUrl);
     currentUrl = URL.createObjectURL(file); // 動画はiPadの中だけで扱い、どこにも送らない
+    currentFile = file;
     video.src = currentUrl;
     video.load();
     fileInput.value = ''; // 同じファイルをもう一度選べるように
@@ -21,7 +23,9 @@ export function setupPlayer({ video, fileInput, playBtn, seek, timeLabel, emptyM
     seek.disabled = false;
     playBtn.disabled = false;
     updateTime();
-    onLoaded && onLoaded(video.videoWidth, video.videoHeight);
+    // 動画の名前・大きさ・長さ（保存ファイルや自動保存で、同じ動画かどうかを見分けるのに使う）
+    const info = { name: currentFile ? currentFile.name : '', size: currentFile ? currentFile.size : 0, duration: video.duration || 0 };
+    onLoaded && onLoaded(video.videoWidth, video.videoHeight, info);
   });
 
   video.addEventListener('error', () => {

@@ -387,5 +387,14 @@ export function setupCalibration({ video, overlay, loupe, board, main, ui }) {
     videoToCourt: (p) => (st.Hinv ? applyH(st.Hinv, p) : null),
     courtToVideo: (p) => (st.H ? applyH(st.H, p) : null),
     onChange: (f) => st.listeners.push(f),
+    // 段階⑤：保存と読み込み用。[[目印のid, 動画のx, 動画のy], ...]
+    get points() { return [...st.points].map(([id, p]) => [id, p.x, p.y]); },
+    setPoints(list) {
+      st.points.clear();
+      for (const [id, x, y] of list || []) if (LANDMARKS.some((l) => l.id === id)) st.points.set(id, { x, y });
+      st.current = null;
+      st.test = null;
+      update();
+    },
   };
 }

@@ -16,13 +16,14 @@ const DEFAULT_LAYOUT = [
   ['b', 7.5, 8.2], ['b', 3.6, 6.0], ['b', 11.4, 6.0], ['b', 2.6, 2.3], ['b', 12.4, 2.3],
 ];
 
-export function createMarkers(svg, { onSelectChange } = {}) {
+export function createMarkers(svg, { onSelectChange, onChange } = {}) {
   const layer = el('g', { class: 'markers' });
   svg.append(layer);
 
   let markers = [];
   let selected = null;
   let nextId = 1;
+  const changed = () => onChange && onChange(); // 置き方が変わったことを知らせる（自動保存用）
 
   // マーカーが動ける範囲（作戦盤の見えている範囲）
   function bounds() {
@@ -48,8 +49,8 @@ export function createMarkers(svg, { onSelectChange } = {}) {
     m.g.setAttribute('transform', `translate(${m.x} ${m.y})`);
   }
 
-  function add(team, x, y) {
-    const m = { id: nextId++, team, num: freeNumber(team), x, y };
+  function add(team, x, y, num) {
+    const m = { id: nextId++, team, num: num ?? freeNumber(team), x, y };
     const g = el('g', { class: 'marker', 'data-id': m.id });
     g.append(el('circle', { r: R, fill: TEAMS[team].color }));
     const t = el('text', { y: 0.18, 'font-size': 0.5 });
@@ -76,6 +77,7 @@ export function createMarkers(svg, { onSelectChange } = {}) {
     const spot = candidates.find((c) => markers.every((m) => Math.hypot(m.x - c.x, m.y - c.y) > R * 3))
       || candidates[0];
     select(add(team, spot.x, spot.y));
+    changed();
   }
 
   function remove(m) {
@@ -131,6 +133,7 @@ export function createMarkers(svg, { onSelectChange } = {}) {
       // 動かしたマーカーを一番手前に表示（ドラッグ中に付け替えると指の捕捉が外れるので、離したあとに行う）
       if (layer.lastChild !== m.g) layer.append(m.g);
       if (!moved) select(selected === m ? null : m); // タップなら選択／選択解除
+      else changed();
     };
     m.g.addEventListener('pointerup', end);
     // 2本指の拡大縮小が始まったら、動かしかけたマーカーは元の場所に戻す
@@ -148,19 +151,23 @@ export function createMarkers(svg, { onSelectChange } = {}) {
   // コートの何もないところをタップしたら選択解除
   onTap(svg, () => select(null), (e) => !e.target.closest('.marker'));
 
-  function reset() {
+  function setLayout(list) {
     markers.slice().forEach(remove);
     nextId = 1;
-    DEFAULT_LAYOUT.forEach(([team, x, y]) => add(team, x, y));
+    list.forEach(({ team, x, y, num }) => { if (TEAMS[team]) add(team, x, y, num); });
     select(null);
   }
+  const DEFAULT_LIST = DEFAULT_LAYOUT.map(([team, x, y]) => ({ team, x, y }));
 
-  reset();
+  setLayout(DEFAULT_LIST);
 
   return {
     addNew,
-    removeSelected: () => remove(selected),
-    reset,
+    removeSelected: () => { if (selected) { remove(selected); changed(); } },
+    reset: () => { setLayout(DEFAULT_LIST); changed(); },
+    // 段階⑤：保存と読み込み用。[{ team, num, x, y }]
+    getState: () => markers.map(({ team, num, x, y }) => ({ team, num, x, y })),
+    setState: (list) => { setLayout(list || []); changed(); },
     get all() { return markers; },
   };
 }
