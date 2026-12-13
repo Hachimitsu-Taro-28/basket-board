@@ -340,7 +340,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     menuNums.append(b);
   }
 
+  let lastOpen = -1e9;
   function openMenu(chain, clientX, clientY) {
+    lastOpen = performance.now();
     state.selected = chain;
     menuNums.hidden = true;
     menu.hidden = false;
@@ -426,20 +428,27 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   // 動画の上の選手をタップしても選べるようにする
   overlay.addEventListener('pointerdown', (e) => {
     if (state.picking || calibration.active || !state.tracking || !state.show) return;
+    if (!e.isPrimary || performance.now() - lastOpen < 400) return; // 2本指・続けてのタップで2回反応しないように
     e.preventDefault();
     video.pause();
     const m = overlay.getScreenCTM();
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
     const frame = frameAt(video.currentTime);
-    let best = null, bestArea = Infinity;
+    // 指は太いので、枠（と上の番号・文字）から少し外れていても、いちばん近い人を選ぶ
+    const u = 1 / m.a; // 画面の1px が動画の何px か
+    let best = null, bestScore = Infinity;
     frame.dets.forEach((d, di) => {
       const chain = state.tracking.keyToChain.get(`${frame.fi}:${di}`);
       if (!chain) return; // 無効と判定された人もタップで戻せる
       const [x0, y0, x1, y1] = d.b;
-      const pad = 8 / m.a; // 少し外れても選べるように
-      if (p.x < x0 - pad || p.x > x1 + pad || p.y < y0 - pad || p.y > y1 + pad) return;
-      const area = (x1 - x0) * (y1 - y0);
-      if (area < bestArea) { best = chain; bestArea = area; }
+      const top = y0 - 20 * u; // 枠の上の番号・「無効」の文字も含める
+      const dx = Math.max(x0 - p.x, 0, p.x - x1);
+      const dy = Math.max(top - p.y, 0, p.y - y1);
+      const gap = Math.hypot(dx, dy) / u; // 枠からのはなれ具合（画面のpx）
+      if (gap > 30) return;
+      const center = Math.hypot(p.x - (x0 + x1) / 2, p.y - (y0 + y1) / 2) / u;
+      const score = gap * 10 + center; // 枠の中を優先し、その中では中心が近い人
+      if (score < bestScore) { best = chain; bestScore = score; }
     });
     if (best) openMenu(best, e.clientX, e.clientY);
     else if (state.selected) closeMenu();

@@ -35,6 +35,30 @@ function majorityTeam(votes) {
   return best;
 }
 
+// AIが同じ人に枠を2つ付けることがあるので、重なった枠は1つにまとめる
+// （手直しした枠 → 自信の高い枠 の順に残す）
+function dedupe(list) {
+  const area = (b) => Math.max(0, b[2] - b[0]) * Math.max(0, b[3] - b[1]);
+  const sorted = [...list].sort((p, q) => (q.hasEdit - p.hasEdit) || ((q.s || 0) - (p.s || 0)));
+  const kept = [];
+  for (const p of sorted) {
+    const dup = kept.some((k) => {
+      const a = p.box, b = k.box;
+      const iw = Math.min(a[2], b[2]) - Math.max(a[0], b[0]);
+      const ih = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+      if (iw <= 0 || ih <= 0) return false;
+      const inter = iw * ih;
+      const iou = inter / (area(a) + area(b) - inter);
+      const contain = inter / Math.min(area(a), area(b));
+      const dist = Math.hypot(p.x - k.x, p.y - k.y);
+      // 重なりが大きい、または片方がほぼ中に入っていて足元も近い → 同じ人
+      return iou > 0.55 || (contain > 0.8 && dist < 0.9);
+    });
+    if (!dup) kept.push(p);
+  }
+  return kept.sort((p, q) => p.di - q.di);
+}
+
 export function buildTracks(result, calibration, teams, edits) {
   const fps = result.fps;
   const dt = 1 / fps;
@@ -56,9 +80,9 @@ export function buildTracks(result, calibration, teams, edits) {
         x = p.x; y = p.y;
       }
       const cls = e.team || (teamsReady ? classify(d.c, teams) : 'none');
-      list.push({ fi, di, key, t: f.t, x, y, cls, manualTeam: !!e.team, label: e.label, edited: e.x != null, box: d.b });
+      list.push({ fi, di, key, t: f.t, x, y, cls, manualTeam: !!e.team, label: e.label, edited: e.x != null, hasEdit: Object.keys(e).length > 0, s: d.s, box: d.b });
     });
-    return list;
+    return dedupe(list);
   });
 
   // ---------- 2. となりの時刻どうしをつなぐ ----------
@@ -215,7 +239,16 @@ export function buildTracks(result, calibration, teams, edits) {
         }
         out.push({ chain: c, team: c.team, label: c.label, x, y });
       }
-      return out;
+      // 同じチームのマーカーがほぼ同じ場所に2つあるときは、長く追えている方だけ出す
+      out.sort((p, q) => q.chain.pts.length - p.chain.pts.length);
+      const kept = [];
+      for (const p of out) {
+        const dup = p.team !== 'ref' && kept.some((q) => q.team !== 'ref'
+          && (q.team === p.team || p.team === 'none')
+          && Math.hypot(p.x - q.x, p.y - q.y) < 0.6);
+        if (!dup) kept.push(p);
+      }
+      return kept;
     },
   };
 }
