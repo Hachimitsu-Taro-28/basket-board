@@ -215,11 +215,12 @@ function wentIn({ frames, fps, balls, rim, cam }, hit) {
 }
 
 // ================= 直した記録と合わせる =================
-// 直した記録：{ id, t, by, made, sure, hit?, zone?, off? }。直した時に見えていた中身を、丸ごと残す
+// 直した記録：{ id, t, by, made, sure, hit?, zone?, reb?, ast?, off? }。直した時に見えていた中身を、丸ごと残す
 //   hit：自動で見つけたものを直したとき（手で足したものには無い）　zone：内外を手で選んだとき　off：シュートではない
+//   reb・ast：リバウンドを取った人・パスした人を手で選んだとき（その人の枠。null は「なし」）
 const SAME_SHOT = 0.7; // 秒。これより近い自動の結果は、直した記録と同じシュート
 
-// → 時刻順の一覧 [{ id, t, hit, by, chain, team, label, x, y, zone: 'in' / 'out' / 'ft', made, sure, hand: 直した・足したものか }]
+// → 時刻順の一覧 [{ id, t, hit, by, chain, team, label, x, y, zone: 'in' / 'out' / 'ft', made, sure, hand: 直した・足したものか, reb?, ast? }]
 // 打った人が選手でなくなっていたら（無効・不明・見間違い）、team と label は null
 export function mergeShots(auto, saved, tracking) {
   // 自動の結果と記録を、時刻の近いものどうしから1対1で組にする。組になった自動の結果は、記録に置きかわる
@@ -236,18 +237,22 @@ export function mergeShots(auto, saved, tracking) {
   ].map((s) => withPlayer(s, tracking)).sort((p, q) => p.t - q.t);
 }
 
-function withPlayer({ id, t, hit, by, zone, made, sure, hand }, tracking) {
+// 番号の付いた、どちらかのチームの選手か（無効・不明・見間違いとして消した人は違う）
+export const isPlayer = (chain, tracking) => !!chain && (chain.team === 'a' || chain.team === 'b') && chain.label != null && tracking.visible(chain);
+
+function withPlayer({ id, t, hit, by, zone, made, sure, hand, reb, ast }, tracking) {
   const chain = tracking.keyToChain.get(by) ?? null;
   const i = chain ? chain.pts.findIndex((p) => p.key === by) : -1;
-  const isPlayer = !!chain && (chain.team === 'a' || chain.team === 'b') && chain.label != null && tracking.visible(chain);
+  const known = isPlayer(chain, tracking);
   const x = chain ? chain.sx[i] : null, y = chain ? chain.sy[i] : null;
   const d = chain ? distToRim({ x, y }) : 0;
   return {
     id, t, by, chain, x, y, made, hand,
     hit: Math.max(t, hit ?? t + (shortest(d) + longest(d)) / 2), // 手で足したものは、距離からの目安
-    team: isPlayer ? chain.team : null, label: isPlayer ? chain.label : null,
+    team: known ? chain.team : null, label: known ? chain.label : null,
     zone: zone ?? (chain ? zoneAt(chain, i) : null),
-    sure: isPlayer && sure,
+    sure: known && sure,
+    ...(reb !== undefined && { reb }), ...(ast !== undefined && { ast }),
   };
 }
 

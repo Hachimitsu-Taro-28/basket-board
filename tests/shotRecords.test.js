@@ -73,6 +73,17 @@ test('changing a shot twice keeps one record', () => {
   assert.equal(mergeShots(found, saved, tr)[0].zone, 'in'); // 手で選んだ内外は、場所より優先
 });
 
+test('a chosen rebounder or passer stays with the shot, through later corrections', () => {
+  const tr = TWO(), found = [auto('s4', 1, '3:0')];
+  assert.ok(!('reb' in mergeShots(found, [], tr)[0])); // 選んでいなければ、自動の答えを使う
+  let saved = changeShot([], mergeShots(found, [], tr)[0], { reb: '8:1' });
+  assert.equal(mergeShots(found, saved, tr)[0].reb, '8:1');
+  saved = changeShot(saved, mergeShots(found, saved, tr)[0], { zone: 'out' });
+  saved = changeShot(saved, mergeShots(found, saved, tr)[0], { ast: null });
+  const [s] = mergeShots(found, JSON.parse(JSON.stringify(saved)), tr); // 保存して開き直しても
+  assert.deepEqual([s.reb, s.ast, s.zone], ['8:1', null, 'out']);
+});
+
 test('answering only one question leaves the other one open', () => {
   const tr = TWO(), found = [auto('s4', 1, '3:0', { made: null, sure: false })];
   const saved = changeShot([], mergeShots(found, [], tr)[0], { made: true });
