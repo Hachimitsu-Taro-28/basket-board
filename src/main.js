@@ -110,6 +110,7 @@ setupPlayer({
   fileInput: $('file'),
   playBtn: $('play'),
   seek: $('seek'),
+  speed: $('speed'),
   timeLabel: $('time'),
   emptyMsg: $('video-empty'),
   onLoaded: (w, h, info) => {

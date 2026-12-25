@@ -1,6 +1,6 @@
 // 動画の読み込み・再生・シークバー
 
-export function setupPlayer({ video, fileInput, playBtn, seek, timeLabel, emptyMsg, onLoaded, onError }) {
+export function setupPlayer({ video, fileInput, playBtn, seek, speed, timeLabel, emptyMsg, onLoaded, onError }) {
   let currentUrl = null;
   let currentFile = null;
   let seeking = false;
@@ -44,6 +44,11 @@ export function setupPlayer({ video, fileInput, playBtn, seek, timeLabel, emptyM
   video.addEventListener('play', () => { playBtn.textContent = '❚❚'; playBtn.setAttribute('aria-label', '一時停止'); tick(); });
   video.addEventListener('pause', () => { playBtn.textContent = '▶'; playBtn.setAttribute('aria-label', '再生'); updateTime(); });
   video.addEventListener('seeked', updateTime);
+
+  // 再生の速さ。動画を読み込むと1倍に戻るので、再生を始めるたびに、選んだ速さに合わせ直す
+  const applySpeed = () => { video.playbackRate = Number(speed.value); };
+  speed.addEventListener('change', applySpeed);
+  video.addEventListener('play', applySpeed);
 
   // シークバーを動かしたとき
   seek.addEventListener('input', () => {
