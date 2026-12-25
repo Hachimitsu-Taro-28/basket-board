@@ -23,8 +23,16 @@ test('a player becomes a box in picture pixels', () => {
   assert.deepEqual(balls, []);
 });
 
-test('weak people and other things (rim, number, empty classes) are dropped', () => {
-  assert.deepEqual(read([{ p: { 4: 0.3 }, b: A }, { p: { 10: 0.9 }, b: A }, { p: { 3: 0.9 }, b: A }, { p: { 50: 0.9 }, b: A }]), { people: [], balls: [] });
+test('weak people and other things (number, empty classes) are dropped', () => {
+  assert.deepEqual(read([{ p: { 4: 0.3 }, b: A }, { p: { 3: 0.9 }, b: A }, { p: { 50: 0.9 }, b: A }]), { people: [], balls: [], rims: [] });
+});
+
+test('a rim comes with its centre, width and score, one per place, the surest first', () => {
+  const { people, rims } = read([{ p: { 10: 0.5 }, b: [0.21, 0.2, 0.04, 0.05] }, { p: { 10: 0.8 }, b: [0.2, 0.2, 0.04, 0.05] }, { p: { 10: 0.9 }, b: [0.7, 0.2, 0.03, 0.05] }, { p: { 10: 0.2 }, b: [0.5, 0.9, 0.04, 0.05] }], 1000, 500);
+  assert.deepEqual(people, []);
+  assert.deepEqual(rims.map((r) => [r.x, r.y, r.w].map(Math.round)), [[700, 100, 30], [200, 100, 40]]);
+  near(rims[0].score, 0.9);
+  near(rims[1].score, 0.8);
 });
 
 test('one person found twice is merged and keeps the weak holder evidence', () => {
