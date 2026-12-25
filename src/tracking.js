@@ -44,9 +44,20 @@ function limitTeams(chains, frames) {
   }
 }
 
+// 保存したときに、この人の枠にいちばん多く付いていた番号（同じチームのものだけ。なければ null）
+function savedNumber({ team, pts }, saved) {
+  const count = {};
+  for (const { fi, di } of pts) {
+    const mark = saved?.[fi]?.split(',')[di];
+    if (mark?.[0] === team) count[mark] = (count[mark] || 0) + 1;
+  }
+  const [most] = Object.keys(count).sort((p, q) => count[q] - count[p]);
+  return most ? Number(most.slice(1)) : null;
+}
+
 // 入れ替わりの手直しに合わせて、つながりを組み替える。
-// edits の prev は「この枠の人の、ひとつ前の枠はこれ」（null なら、この枠から始まる）。もうそうつながっていれば何も変わらないので、
-// 位置合わせやチームの色を直して、自動のつなぎ方が変わっても使える
+// edits の prev は「この枠の人の、ひとつ前の枠はこれ」（null なら、この枠から始まる）。
+// アプリの新しい版・位置合わせ・チームの色の直しで、自動のつなぎ方が変わっても使える（もう正しくつながっている所は、組み替えない）
 function joinByHand(tracks, edits) {
   if (!Object.values(edits).some((e) => e.prev !== undefined)) return tracks;
   const boxes = new Map(), auto = new Map(); // 枠の名前 → 枠、枠 → 自動でつないだ次の枠
@@ -59,6 +70,7 @@ function joinByHand(tracks, edits) {
     before.set(p, q);
     if (q) after.set(q, p);
   }
+  for (const [p, q] of alreadyRight(tracks, edits, before, auto)) { before.delete(p); after.delete(q); }
   const next = (p) => {
     if (after.has(p)) return after.get(p);
     // 次の枠が手直しでほかの人へ移っていたら、その人の続きだった枠をもらう（2人の入れ替え）
@@ -74,7 +86,36 @@ function joinByHand(tracks, edits) {
   }));
 }
 
-export function buildTracks(result, calibration, teams, edits) {
+// 手直しのつなぎ目 [枠, ひとつ前の枠] のうち、自動のつなぎ方のままのほうが、前後の枠に手直しで付いた番号とよく合うもの。
+// 自動のつなぎ方が変わると、直した所の数コマ前から正しくつながっていることがあり、そのまま組み替えると、かえって入れ替わってしまう
+function alreadyRight(tracks, edits, before, auto) {
+  const starts = new Set(), last = new Map(), part = new Map(); // つなぎ目で区切ったひと続きの始まり、枠 → 自動でつないだ前の枠・ひと続き
+  for (const [p, q] of before) starts.add(p).add(auto.get(q));
+  for (const { pts } of tracks) {
+    pts.forEach((p, i) => {
+      last.set(p, pts[i - 1]);
+      part.set(p, i > 0 && !starts.has(p) ? part.get(pts[i - 1]) : { n: 0, count: {} });
+      const { team, label } = edits[p.key] || {}, one = part.get(p);
+      if (label == null) return;
+      one.n++;
+      one.count[team + label] = (one.count[team + label] || 0) + 1;
+    });
+  }
+  // 2つのひと続きの番号が合う割合（0〜1）
+  const agree = (p, q) => {
+    const a = part.get(p), b = part.get(q);
+    if (!a?.n || !b?.n || a === b) return 0;
+    return Object.entries(a.count).reduce((sum, [k, n]) => sum + n * (b.count[k] || 0), 0) / (a.n * b.n);
+  };
+  return [...before].filter(([p, q]) => {
+    const a = last.get(p), b = auto.get(q);
+    return agree(a, p) + agree(q, b) > (q ? agree(q, p) + agree(a, b) : 0.5);
+  });
+}
+
+// saved：保存したときの番号（下の numbers が作ったもの）。あれば、なるべく同じ番号を付ける。
+// 計算のしかたが新しくなって付く順番が変わっても、開き直したファイルの番号が変わらないようにするため
+export function buildTracks(result, calibration, teams, edits, saved) {
   const fps = result.fps;
   const dt = 1 / fps;
 
@@ -119,9 +160,10 @@ export function buildTracks(result, calibration, teams, edits) {
     // コートの外にいる人（ベンチ・待っている人・係など）には番号を付けない
     const list = chains.filter((c) => c.team === team && visible(c) && (c.entered || c.edited));
     const overlaps = (a, b) => a.start <= b.end + 0.5 && a.end >= b.start - 0.5;
-    // 同じ時間に同じ番号が2人いたら、短いほうの番号を付け直す（手直しでつながり方が変わったとき用）
+    for (const c of list) c.label ??= savedNumber(c, saved);
+    // 同じ時間に同じ番号が2人いたら、短いほうの番号を付け直す（手直しでつながり方が変わったとき用。手で付けた番号は、保存した番号より先に残す）
     const kept = [];
-    for (const c of [...list].sort((a, b) => b.pts.length - a.pts.length)) {
+    for (const c of [...list].sort((a, b) => b.manualLabel - a.manualLabel || b.pts.length - a.pts.length)) {
       if (c.label == null) continue;
       if (kept.some((o) => o.label === c.label && overlaps(o, c))) { c.label = null; c.manualLabel = false; }
       else kept.push(c);
@@ -179,6 +221,11 @@ export function buildTracks(result, calibration, teams, edits) {
     chains,
     keyToChain,
     visible,
+    // いま付いている番号（コマごとに、枠の順に「a1,b3,,a2」。番号のない枠は空）。ファイルに保存しておく
+    numbers: () => result.frames.map(({ dets }, fi) => dets.map((_, di) => {
+      const c = keyToChain.get(`${fi}:${di}`);
+      return c && visible(c) && c.label != null && c.team !== 'none' ? c.team + c.label : '';
+    }).join(',')),
     // 時刻 t より前に出ていた、同じチームのほかの番号（入れ替わりを直すときに選ぶ）。番号のない人（ずっとコートの外）は直せない
     numbersBefore(chain, t) {
       if (chain.label == null) return [];

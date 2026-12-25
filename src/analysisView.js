@@ -59,6 +59,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     undo: [],
     done: '', // 入れ替わりを直したあとに出す案内
     shots: [], // シュートの、直した・足した記録（中身は shots.js）
+    numbers: null, // 保存してあった番号。計算し直しても、なるべく同じ番号を付ける（中身は tracking.js の numbers）
     found: [], // 自動で見つけたシュート
     shotList: [], // 2つを合わせた、シュートの一覧
     pointRule: 'normal', // 点の数え方（shots.js の POINTS）。別の動画を開いても、選び直すまで変えない
@@ -152,6 +153,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
         state.teams = { a: [], b: [], ref: [] };
         state.edits = {};
         state.shots = [];
+        state.numbers = null;
         state.undo = [];
         state.selected = null;
         state.show = true;
@@ -174,7 +176,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   // ================= 追跡の計算 =================
   function recompute() {
     if (state.result && calibration.ready) {
-      state.tracking = buildTracks(state.result, calibration, state.teams, state.edits);
+      state.tracking = buildTracks(state.result, calibration, state.teams, state.edits, state.numbers);
       // 選んでいたチェーンを、計算し直した結果の中で探し直す
       if (state.selected) {
         const key = state.selected.pts.find((p) => state.tracking.keyToChain.has(p.key))?.key;
@@ -205,6 +207,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
 
   function startPicking() {
     if (!state.result) return;
+    if (teamsReady()) state.numbers = state.tracking?.numbers(); // 色を足しても、いまの番号のままにする
     state.picking = true;
     state.show = true;
     video.pause();
@@ -695,12 +698,13 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     setHighlight(id) { if (state.highlight !== id) { state.highlight = id; state.lastT = -1; render(); } },
     onChange: (f) => listeners.push(f),
     // 解析結果をそのまま読み込む（段階⑤の「読み込み」と動作確認で使う）
-    setResult(result, { teams, edits, shots, pointRule } = {}) {
+    setResult(result, { teams, edits, shots, pointRule, numbers } = {}) {
       state.result = result;
       state.teams = { a: [], b: [], ref: [], ...(teams || {}) };
       state.edits = edits || {};
       state.shots = shots || [];
       state.pointRule = pointRule in POINTS ? pointRule : 'normal';
+      state.numbers = numbers;
       state.undo = [];
       state.done = '';
       state.selected = null;

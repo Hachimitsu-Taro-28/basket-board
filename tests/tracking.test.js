@@ -299,6 +299,18 @@ test('a correction stays right when everyone is linked again', () => {
   same(buildTracks(shorts.result, calibration, teams, edits), 'パンツの色で、はじめから正しくつながる');
 });
 
+test('a correction recorded a little after the swap does not swap players who are now linked correctly', () => {
+  // 前のつなぎ方では20コマ目に入れ替わり、22コマ目から先を直していた（20・21コマ目は、相手の番号のまま）。いまは、はじめから正しくつながる
+  const { result, keys: [left, right] } = scene([() => ({ x: 3, y: 5 }), () => ({ x: 7, y: 5 })], 48);
+  const edits = {};
+  for (const [own, other, n] of [[left, right, 1], [right, left, 2]]) {
+    for (const k of own) edits[k] = { team: 'a', label: [20, 21].includes(frameOf(k)) ? 3 - n : n };
+    edits[at(own, 22)].prev = at(other, 21);
+  }
+  const tr = buildTracks(result, calibration, teams, edits);
+  assert.deepEqual([marks(tr, left), marks(tr, right)], [['a1'], ['a2']]);
+});
+
 test('a correction also changes the number of someone found later with one of the two numbers', () => {
   const { result, keys: [seen, gone, later] } = scene([
     (f) => ({ x: 3 + f * 0.25, y: 5 }),
@@ -403,6 +415,35 @@ test('people found at the same moment are numbered from left to right', () => {
   const { result, keys } = scene([stand(12, 3), stand(2, 9), stand(7, 5), stand(9, 6, BLUE), stand(4, 6, BLUE)], 10);
   const tr = buildTracks(result, calibration, teams, {});
   assert.deepEqual(keys.map((k) => marks(tr, k)), [['a3'], ['a1'], ['a2'], ['b2'], ['b1']]);
+});
+
+// ---------- 保存した番号 ----------
+test('numbers saved in the file are used again, whatever order they would get now', () => {
+  const stand = (x) => () => ({ x, y: 5 });
+  const { result, keys } = scene([stand(2), stand(7), (f) => (f < 5 ? null : { x: 12, y: 5 })], 20);
+  const numbers = result.frames.map((_, f) => (f < 5 ? 'a3,a1' : 'a3,a1,')); // 3人目は、保存したときには番号がなかった
+  const tr = buildTracks(result, calibration, teams, {}, numbers);
+  assert.deepEqual(keys.map((k) => marks(tr, k)), [['a3'], ['a1'], ['a2']]);
+});
+
+test('a number set by hand wins over a saved one', () => {
+  const { result, keys } = scene([(f) => (f < 15 ? { x: 2, y: 5 } : null), () => ({ x: 7, y: 5 })], 20);
+  const byHand = Object.fromEntries(keys[0].map((k) => [k, { team: 'a', label: 4 }]));
+  const tr = buildTracks(result, calibration, teams, byHand, result.frames.map(({ dets }) => (dets.length > 1 ? 'a1,a4' : 'a4')));
+  assert.deepEqual(marks(tr, keys[0]), ['a4']);
+  assert.notDeepEqual(marks(tr, keys[1]), ['a4']);
+});
+
+test('saved numbers of the other team are not used', () => {
+  const { result, keys } = scene([() => ({ x: 2, y: 5 }), () => ({ x: 7, y: 5 })], 20);
+  const tr = buildTracks(result, calibration, teams, {}, result.frames.map(() => 'b5,a1'));
+  assert.deepEqual(keys.map((k) => marks(tr, k)), [['a2'], ['a1']]);
+});
+
+test('the numbers to save are the ones on the screen', () => {
+  const { result } = scene([() => ({ x: 7, y: 5 }), () => ({ x: 2, y: 5 }), () => ({ x: 17, y: 5 }), () => ({ x: 4, y: 8, c: BLUE })], 8); // 3人目はコートの外
+  const tr = buildTracks(result, calibration, teams, {});
+  assert.deepEqual(tr.numbers(), result.frames.map(() => 'a2,a1,,b1'));
 });
 
 test('someone waiting beside the court who steps on the line for a moment takes no number', () => {

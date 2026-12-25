@@ -55,6 +55,6 @@
 - [x] Commit
 
 ### Task 6: Verify and publish
-- [ ] All unit tests, the older browser checks, the build
-- [ ] Compare with the true rebounds and assists; write the numbers into the spec
-- [ ] Publish; check the published page
+- [x] All unit tests, the older browser checks, the build
+- [x] Compare with the true rebounds and assists; write the numbers into the spec
+- [x] Publish; check the published page

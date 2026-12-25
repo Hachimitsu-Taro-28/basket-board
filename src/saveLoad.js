@@ -19,7 +19,10 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
     return buildSave({
       video,
       calibration: calibration.points,
-      analysis: r ? { result: r, teams: analysis.teams, edits: analysis.edits, shots: analysis.shots, pointRule: analysis.pointRule } : null,
+      analysis: r ? {
+        result: r, teams: analysis.teams, edits: analysis.edits, shots: analysis.shots, pointRule: analysis.pointRule,
+        numbers: analysis.tracking?.numbers(), // 次に開いたときも、同じ番号にする
+      } : null,
       markers: markers.getState(),
       scenes: scenes ? scenes.get() : [],
       savedAt: new Date(),
@@ -36,7 +39,7 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
     try {
       calibration.setPoints(data.calibration);
       if (data.analysis) {
-        const { result, ...work } = data.analysis; // work：チーム色・手直し・シュートの記録・点の数え方
+        const { result, ...work } = data.analysis; // work：チーム色・手直し・シュートの記録・点の数え方・選手の番号
         analysis.setResult(result, work);
       } else {
         analysis.clear();

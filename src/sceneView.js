@@ -282,7 +282,7 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
     if (on && st.scene) {
       shots.keepPlaying(); // 開いていたシュートの終わりで止まらないように
       video.currentTime = st.scene.t0;
-      video.play();
+      video.play()?.catch(() => {}); // 始まる前に別の動画を開いたときなどは、何もしない
       requestAnimationFrame(loopTick);
     }
   }

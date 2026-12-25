@@ -37,7 +37,7 @@ export function setupPlayer({ video, fileInput, playBtn, seek, speed, timeLabel,
   });
 
   playBtn.addEventListener('click', () => {
-    if (video.paused || video.ended) video.play();
+    if (video.paused || video.ended) video.play()?.catch(() => {}); // 始まる前に別の動画を開いたときなどは、何もしない
     else video.pause();
   });
 
