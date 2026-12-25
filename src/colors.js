@@ -22,11 +22,6 @@ export function labToRgb([L, a, b]) {
   return [gam(R), gam(G), gam(B)];
 }
 
-// 2つの色の違い。明るさ（L）は照明で変わりやすいので軽く扱う
-export function colorDist(c1, c2) {
-  return Math.hypot((c1[0] - c2[0]) * 0.5, c1[1] - c2[1], c1[2] - c2[2]);
-}
-
 const median = (arr) => {
   const s = [...arr].sort((x, y) => x - y);
   return s[Math.floor(s.length / 2)];
@@ -121,20 +116,25 @@ function bandPalette(ctx, box, f0, f1, side) {
     .sort((p, q) => q[3] - p[3]);
 }
 
-// 2つの「色の組み合わせ」の違い（0＝同じ 〜 40＝まったく違う）。
-// 同じ色が両方に多く入っているほど近い
+// 2つの「色の組み合わせ」の近さ（0＝まったく違う 〜 1＝同じ）。同じ色が両方に多く入っているほど近い。
+// 何度も比べるので、先に packPalette で比べやすい形にしておく（自分自身との近さが1になるようにそろえる）
 const PAL_SIGMA = 12;
-function palSim(P, Q) {
+export function packPalette(palette) {
+  const P = palette.map(([l, a, b, share]) => [l * 0.5, a, b, share]); // 明るさ（L）は照明で変わりやすいので軽く扱う
+  const n = Math.sqrt(paletteSim(P, P));
+  for (const p of P) p[3] /= n || 1;
+  return P;
+}
+export function paletteSim(P, Q) {
   let s = 0;
-  for (const p of P) for (const q of Q) {
-    const d = colorDist(p, q);
-    s += (p[3] / 100) * (q[3] / 100) * Math.exp(-(d * d) / (2 * PAL_SIGMA * PAL_SIGMA));
+  for (let i = 0; i < P.length; i++) {
+    const p = P[i];
+    for (let j = 0; j < Q.length; j++) {
+      const q = Q[j], l = p[0] - q[0], a = p[1] - q[1], b = p[2] - q[2];
+      s += p[3] * q[3] * Math.exp(-(l * l + a * a + b * b) / (2 * PAL_SIGMA * PAL_SIGMA));
+    }
   }
   return s;
-}
-export function paletteDist(P, Q) {
-  const n = Math.sqrt(palSim(P, P) * palSim(Q, Q));
-  return n > 0 ? 40 * (1 - palSim(P, Q) / n) : 40;
 }
 
 // パンツ（ズボン）の色。審判は黒いズボン、選手はユニフォームと同じ色のパンツが多いので、

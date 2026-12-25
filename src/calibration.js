@@ -381,6 +381,7 @@ export function setupCalibration({ video, overlay, loupe, board, main, ui }) {
     },
     // 段階③で使う：動画の位置 ⇔ コートの位置
     get ready() { return !!st.H; },
+    get dragging() { return !!drag; }, // 指で点を動かしている間
     videoToCourt: (p) => (st.Hinv ? applyH(st.Hinv, p) : null),
     courtToVideo: (p) => (st.H ? applyH(st.H, p) : null),
     onChange: (f) => st.listeners.push(f),

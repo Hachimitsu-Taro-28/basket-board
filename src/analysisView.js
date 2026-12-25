@@ -259,8 +259,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       if (Math.min(a.length, b.length) < 2) pick.set(a.length <= b.length ? 'a' : 'b');
     } else if (team === 'a' && state.teams.b.length === 0) pick.set('b');
     else if (team === 'b' && state.teams.ref.length === 0 && state.teams.a.length > 0) pick.set('ref');
-    recompute();
     renderTeamBar();
+    requestAnimationFrame(() => setTimeout(recompute)); // 長い動画では計算に時間がかかるので、登録した色を先に画面に出す
   }, () => state.picking && !calibration.active && !!state.result);
 
   function flash(msg) {
@@ -360,7 +360,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   video.addEventListener('seeked', renderNow);
   video.addEventListener('timeupdate', renderNow);
 
-  calibration.onChange(() => recompute());
+  // 位置合わせの点を指で動かしている間は計算せず、指を離したときに計算する（毎回計算すると、点が指に付いてこない）
+  calibration.onChange(() => { if (!calibration.dragging) recompute(); });
 
   // ================= 手直し（段階④） =================
   // 選手をタップすると、その場に修正メニューを出す
@@ -452,7 +453,13 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   function setLabel(n) {
     const c = state.selected;
     if (!c) return;
-    edit(() => forChain(c, () => ({ label: n })), c);
+    // 同じ時間にその番号の人がほかにいれば、2人の番号を交換する
+    const others = state.tracking.chains.filter((o) => o !== c && o.team === c.team && o.label === n && o.start <= c.end + 0.5 && o.end >= c.start - 0.5);
+    const old = c.label ?? undefined;
+    edit(() => {
+      for (const o of others) forChain(o, () => ({ label: old }));
+      forChain(c, () => ({ label: n }));
+    }, c);
   }
 
   // いまの時刻に、選んだ選手がボールを持っていることにする。もう持っている選手なら、持っていないことにする
