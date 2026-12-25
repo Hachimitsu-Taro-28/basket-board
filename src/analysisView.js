@@ -5,6 +5,7 @@ import { analyzeVideo } from './analysis.js';
 import { buildTracks } from './tracking.js';
 import { buildPossession } from './possession.js';
 import { labToRgb } from './colors.js';
+import { fmtDuration } from './saveFile.js';
 
 const $ = (id) => document.getElementById(id);
 const TEAM_NAME = { a: '赤', b: '青', ref: '無効', none: '不明' };
@@ -52,8 +53,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   const state = {
     result: null,
     teams: { a: [], b: [], ref: [] },
-    edits: {}, // "枚目:何人目" → { team, hidden, x, y, label }
+    edits: {}, // "枚目:何人目" → { team, hidden, x, y, label, ball, prev（同じ人の、ひとつ前の枠） }
     undo: [],
+    done: '', // 入れ替わりを直したあとに出す案内
     tracking: null,
     possession: null, // だれがボールを持っていたか（バスケ専用AIで解析したときだけ）
     selected: null, // 選んでいるチェーン
@@ -366,36 +368,58 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   // ================= 手直し（段階④） =================
   // 選手をタップすると、その場に修正メニューを出す
   const undoBtn = $('tr-undo');
+  const hint = $('fix-hint'), usualHint = hint.textContent;
   const menu = $('fix-menu');
-  const menuNums = $('fix-nums');
-  for (let n = 1; n <= 12; n++) {
-    const b = document.createElement('button');
-    b.className = 'btn';
-    b.textContent = String(n);
-    b.addEventListener('click', () => { setLabel(n); closeMenu(); });
-    menuNums.append(b);
+  // 番号を選んで直すボタンは2つある：最初から最後まで変える・重なった所から先だけ直す
+  const menuAsk = $('fix-ask'), menuNums = $('fix-nums');
+  const numberTools = [
+    { btn: $('fix-num'), ask: '最初から最後まで、この番号になります', numbers: () => Array.from({ length: 12 }, (_, i) => i + 1), choose: setLabel },
+    { btn: $('fix-swap'), ask: '重なる前は、何番の選手でしたか？', numbers: () => state.tracking.numbersBefore(state.selected, video.currentTime), choose: fixSwap },
+  ];
+  // 押したボタンのすぐ下に番号を出す（tool が null か、もう出ていれば閉じる）
+  function askNumber(tool) {
+    const open = tool && !tool.btn.classList.contains('on');
+    numberTools.forEach((o) => o.btn.classList.toggle('on', !!open && o === tool));
+    menuAsk.hidden = menuNums.hidden = !open;
+    if (!open) return;
+    menuAsk.textContent = tool.ask;
+    menuNums.classList.toggle('few', tool.btn.id === 'fix-swap');
+    menuNums.replaceChildren(...tool.numbers().map((n) => {
+      const b = document.createElement('button');
+      b.className = `btn${n === state.selected.label ? ' on' : ''}`;
+      b.textContent = String(n);
+      b.addEventListener('click', () => { tool.choose(n); closeMenu(); });
+      return b;
+    }));
+    tool.btn.closest('.fix-row').after(menuAsk, menuNums);
+    placeMenu(parseFloat(menu.style.left), parseFloat(menu.style.top)); // 縦に伸びた分が、画面の下にはみ出さないように
   }
+  numberTools.forEach((tool) => tool.btn.addEventListener('click', () => askNumber(tool)));
 
   let lastOpen = -1e9;
   function openMenu(chain, clientX, clientY) {
     lastOpen = performance.now();
     state.selected = chain;
-    menuNums.hidden = true;
+    state.done = '';
+    askNumber(null);
     menu.hidden = false;
     renderTools();
-    // 指で隠れないよう、タップした場所の横に出す（画面からはみ出さないように）
-    // 拡大しているときは、いま見えている範囲の中に出す
-    const vv = window.visualViewport;
-    const L = vv ? vv.offsetLeft : 0, T = vv ? vv.offsetTop : 0;
-    const W = vv ? vv.width : window.innerWidth, H = vv ? vv.height : window.innerHeight;
-    const w = menu.offsetWidth, h = menu.offsetHeight;
-    let left = clientX + 24;
-    if (left + w > L + W - 8) left = clientX - w - 24;
-    left = Math.max(L + 8, Math.min(L + W - w - 8, left));
-    const top = Math.max(T + 8, Math.min(T + H - h - 8, clientY - h / 2));
-    menu.style.left = `${left}px`;
-    menu.style.top = `${top}px`;
+    // 指で隠れないよう、タップした場所の横に出す
+    const w = menu.offsetWidth, right = clientX + 24, { x1 } = seenArea();
+    placeMenu(right + w > x1 - 8 ? clientX - w - 24 : right, clientY - menu.offsetHeight / 2);
     update();
+  }
+  // いま見えている範囲（拡大しているときは、その中）
+  function seenArea() {
+    const vv = window.visualViewport;
+    const x0 = vv ? vv.offsetLeft : 0, y0 = vv ? vv.offsetTop : 0;
+    return { x0, y0, x1: x0 + (vv ? vv.width : window.innerWidth), y1: y0 + (vv ? vv.height : window.innerHeight) };
+  }
+  // メニューを、画面からはみ出さないように置く
+  function placeMenu(left, top) {
+    const { x0, y0, x1, y1 } = seenArea();
+    menu.style.left = `${Math.max(x0 + 8, Math.min(x1 - menu.offsetWidth - 8, left))}px`;
+    menu.style.top = `${Math.max(y0 + 8, Math.min(y1 - menu.offsetHeight - 8, top))}px`;
   }
   function closeMenu() {
     menu.hidden = true;
@@ -406,6 +430,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   function renderTools() {
     const c = state.selected;
     undoBtn.disabled = state.undo.length === 0;
+    hint.textContent = state.done || usualHint;
+    hint.classList.toggle('done', !!state.done);
     if (!c) { menu.hidden = true; return; }
     const isPlayer = c.team === 'a' || c.team === 'b';
     $('fix-title').textContent = isPlayer ? `${TEAM_NAME[c.team]} ${c.label} を直す`
@@ -417,15 +443,16 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     $('fix-a').textContent = c.team === 'a' ? '赤チーム ✓' : '赤チーム';
     $('fix-b').textContent = c.team === 'b' ? '青チーム ✓' : '青チーム';
     $('fix-num').disabled = !isPlayer;
+    $('fix-swap').disabled = !isPlayer || !state.tracking.numbersBefore(c, video.currentTime).length;
     $('fix-ball-row').hidden = !state.possession || !isPlayer;
     const has = state.possession?.holderAt(video.currentTime) === c;
     $('fix-ball').classList.toggle('on', has);
     $('fix-ball').textContent = has ? 'ボールを持っている ✓' : 'ボールを持っている';
-    menuNums.querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.textContent) === c.label));
   }
 
   // 手直しをするときは、ほかの選手の番号が変わらないよう、いまの番号を固定してから直す
   function edit(fn, except = null) {
+    state.done = '';
     state.undo.push(JSON.stringify(state.edits));
     if (state.undo.length > 50) state.undo.shift();
     if (state.tracking) {
@@ -462,6 +489,16 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     }, c);
   }
 
+  // 選んだ選手は、重なる前は n 番だったことにする（直前に重なった所から先だけ、2人の番号が入れ替わる）
+  function fixSwap(n) {
+    const c = state.selected;
+    if (!c) return;
+    const { t, edits } = state.tracking.fixSwap(c, n, video.currentTime);
+    edit(() => { for (const [key, e] of edits) state.edits[key] = { ...(state.edits[key] || {}), ...e }; });
+    const team = TEAM_NAME[c.team];
+    state.done = `${fmtDuration(t)}から先の ${team}${c.label} と ${team}${n} を入れ替えました`;
+  }
+
   // いまの時刻に、選んだ選手がボールを持っていることにする。もう持っている選手なら、持っていないことにする
   function toggleBall() {
     const c = state.selected;
@@ -489,11 +526,11 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   $('fix-a').addEventListener('click', () => { setTeam('a'); closeMenu(); });
   $('fix-b').addEventListener('click', () => { setTeam('b'); closeMenu(); });
   $('fix-ref').addEventListener('click', () => { setTeam('ref'); closeMenu(); });
-  $('fix-num').addEventListener('click', () => { menuNums.hidden = !menuNums.hidden; });
   $('fix-close').addEventListener('click', closeMenu);
   undoBtn.addEventListener('click', () => {
     if (!state.undo.length) return;
     state.edits = JSON.parse(state.undo.pop());
+    state.done = '';
     menu.hidden = true;
     state.selected = null;
     recompute();
@@ -621,8 +658,11 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     onTeamsDone: (f) => { onTeamsDone = f; },
     onPick: (f) => { onPick = f; },
     setMode(mode) {
+      if (mode === state.mode) return;
       state.mode = mode;
-      if (mode !== 'fix' && state.selected) closeMenu();
+      state.done = '';
+      if (state.selected) closeMenu();
+      else renderTools();
     },
     setShow(on) { if (state.show !== on) { state.show = on; update(); } },
     setHighlight(id) { if (state.highlight !== id) { state.highlight = id; state.lastT = -1; render(); } },
@@ -633,6 +673,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       state.teams = { a: [], b: [], ref: [], ...(teams || {}) };
       state.edits = edits || {};
       state.undo = [];
+      state.done = '';
       state.selected = null;
       state.show = true;
       recompute();

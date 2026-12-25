@@ -139,7 +139,7 @@
       </div>
       <!-- 手直し -->
       <div class="court-tools fix-tools">
-        <span class="tools-hint">直したい選手を、動画か作戦盤でタップ</span>
+        <span id="fix-hint" class="tools-hint" role="status">直したい選手を、動画か作戦盤でタップ</span>
         <button id="boxes-toggle" class="btn">検出枠</button>
         <button id="tr-undo" class="btn" disabled>元に戻す</button>
       </div>
@@ -182,6 +182,10 @@
       <button id="fix-num" class="btn">番号を変える</button>
       <button id="fix-ref" class="btn fix-ref">無効にする</button>
     </div>
+    <div class="fix-row">
+      <button id="fix-swap" class="btn fix-swap">入れ替わりを直す<small>重なった所から先だけ</small></button>
+    </div>
+    <p id="fix-ask" class="fix-ask" hidden></p>
     <div id="fix-nums" class="fix-nums" hidden></div>
     <div class="fix-row" id="fix-ball-row">
       <button id="fix-ball" class="btn"></button>
