@@ -25,6 +25,13 @@
             <button data-mode="court">作戦盤だけ</button>
           </div>
           <button id="calib-lines" class="btn" hidden></button>
+          <div id="point-rule">
+            <small>点の数え方</small>
+            <div class="seg">
+              <button data-v="normal" class="on">2点・3点</button>
+              <button data-v="three">1点・2点（3対3）</button>
+            </div>
+          </div>
         </div>
       </div>
       <label class="btn">
@@ -130,11 +137,9 @@
       <!-- 分析（シュート）：選手ごとの本数 -->
       <div id="shot-list" class="stats-card">
         <div class="stats-scroll"><table id="shot-table" class="stats"></table></div>
+        <div class="stats-totals"><span>チーム合計</span><span id="shot-totals"></span></div>
         <div class="shot-foot">
-          <div>
-            <div class="stats-totals"><span>チーム合計</span><span id="shot-totals"></span></div>
-            <p id="shot-note" class="stats-note"></p>
-          </div>
+          <p id="shot-note" class="stats-note"></p>
           <button id="shot-add" class="btn">＋ シュートを足す</button>
         </div>
       </div>
@@ -142,7 +147,7 @@
       <div id="shot-card">
         <div class="shot-row">
           <button id="shot-prev" class="btn">前へ</button>
-          <div class="shot-title"><div><b id="shot-who"></b><b id="shot-time"></b></div><small id="shot-count"></small></div>
+          <div class="shot-title"><div><b id="shot-who"></b><b id="shot-time"></b></div><small><span id="shot-count"></span><span id="shot-score"></span></small></div>
           <button id="shot-next" class="btn">次へ</button>
           <button id="shot-again" class="btn">もう一度</button>
           <button id="shot-close" class="btn">閉じる</button>

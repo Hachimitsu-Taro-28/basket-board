@@ -97,6 +97,9 @@ body {
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.3);
 }
 
+#point-rule { padding-top: 8px; border-top: 1px solid var(--line); }
+#point-rule small { display: block; margin: 0 0 4px 4px; font-size: 13px; color: var(--sub); }
+
 [hidden] { display: none !important; }
 
 /* ---------- 画面の並び ---------- */
@@ -124,7 +127,7 @@ body {
 /* 画面ごとに、使うものだけを出す */
 body:not([data-screen="prep"]) :is(#steps, .prep-tools, .manual-tools),
 body:not([data-screen="fix"]) .fix-tools,
-body:not([data-screen="scene"]) :is(.scene-tools, .scene-buttons, .ball-band, #scene-card) { display: none; }
+body:not([data-screen="scene"]) :is(.scene-tools, .scene-buttons, .ball-band, #scene-card, #point-rule) { display: none; }
 /* 「シュート」を出しているとき（main の data-shots）は、表・ボールの帯・選手の印の代わりに、シュートのものを出す */
 main[data-shots] :is(#scene-card, .ball-band),
 main:not([data-shots]) #shot-bar,
@@ -448,9 +451,10 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
 #shot-check { margin-left: auto; }
 .shot-key { display: flex; align-items: center; gap: 5px; }
 .shot-key svg { width: 18px; height: 18px; fill: #fff; stroke: #444; stroke-width: 0.16; stroke-linecap: round; }
-.shot-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; border-top: 1px solid var(--line); }
-.shot-foot .stats-totals { border-top: 0; }
-.shot-foot .btn { flex: none; margin: 0 10px 7px 0; font-size: 14px; }
+#shot-table :is(th, td):not(:first-child) { padding-left: 5px; } /* 7列を、動画の横の幅に収める */
+#shot-table :is(th, td):not(:last-child) { padding-right: 5px; }
+.shot-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.shot-foot .btn { flex: none; margin: 4px 10px 8px 0; font-size: 14px; }
 #shot-note { white-space: pre-line; }
 
 #shot-card { flex: none; display: grid; gap: 8px; padding: 10px; background: #fff; border-radius: 12px; }
@@ -461,6 +465,7 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
 .shot-title { flex: 1; min-width: 0; text-align: center; line-height: 1.25; white-space: nowrap; }
 .shot-title b + b:not(:empty) { margin-left: 14px; }
 .shot-title small { display: block; font-size: 13px; color: var(--sub); }
+#shot-score:not(:empty) { margin-left: 12px; font-weight: 700; }
 .shot-title .team-a { color: var(--team-a); }
 .shot-title .team-b { color: var(--team-b); }
 .shot-body { min-height: 100px; display: grid; gap: 8px; align-content: space-between; } /* 中身が変わっても、動画の大きさが変わらないように */
@@ -482,6 +487,7 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
   .toolbar { grid-template-columns: 1fr; justify-items: center; }
   #doc-name { display: none; }
   .scene-tools, #shot-bar, .shot-row { flex-wrap: wrap; }
+  .shot-row .btn { padding: 0 8px; }
 }
 /* 縦向きやせまい画面では、シークバーが短くならないよう、場面のボタンを2段目に置く */
 @media (max-width: 760px), (orientation: portrait) {

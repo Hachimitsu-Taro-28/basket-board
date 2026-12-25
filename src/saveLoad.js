@@ -19,7 +19,7 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
     return buildSave({
       video,
       calibration: calibration.points,
-      analysis: r ? { result: r, teams: analysis.teams, edits: analysis.edits, shots: analysis.shots } : null,
+      analysis: r ? { result: r, teams: analysis.teams, edits: analysis.edits, shots: analysis.shots, pointRule: analysis.pointRule } : null,
       markers: markers.getState(),
       scenes: scenes ? scenes.get() : [],
       savedAt: new Date(),
@@ -36,8 +36,8 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
     try {
       calibration.setPoints(data.calibration);
       if (data.analysis) {
-        const { result, teams, edits, shots } = data.analysis;
-        analysis.setResult(result, { teams, edits, shots });
+        const { result, ...work } = data.analysis; // work：チーム色・手直し・シュートの記録・点の数え方
+        analysis.setResult(result, work);
       } else {
         analysis.clear();
       }

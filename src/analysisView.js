@@ -4,7 +4,7 @@ import { el } from './court.js';
 import { analyzeVideo } from './analysis.js';
 import { buildTracks } from './tracking.js';
 import { buildPossession } from './possession.js';
-import { doubtScorers, findShots, mergeShots } from './shots.js';
+import { POINTS, doubtScorers, findShots, mergeShots } from './shots.js';
 import { labToRgb } from './colors.js';
 import { fmtDuration } from './saveFile.js';
 
@@ -60,6 +60,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     shots: [], // シュートの、直した・足した記録（中身は shots.js）
     found: [], // 自動で見つけたシュート
     shotList: [], // 2つを合わせた、シュートの一覧
+    pointRule: 'normal', // 点の数え方（shots.js の POINTS）。別の動画を開いても、選び直すまで変えない
     tracking: null,
     possession: null, // だれがボールを持っていたか（バスケ専用AIで解析したときだけ）
     selected: null, // 選んでいるチェーン
@@ -673,6 +674,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     get shots() { return state.shots; },
     get shotList() { return state.shotList; },
     editShots(list) { state.shots = list; recountShots(); },
+    get pointRule() { return state.pointRule; },
+    setPointRule(rule) { state.pointRule = rule; notify(); },
     get busy() { return state.running; }, // 解析の途中
     get picking() { return state.picking; }, // チーム色の登録の途中
     get teamsReady() { return teamsReady(); },
@@ -690,11 +693,12 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     setHighlight(id) { if (state.highlight !== id) { state.highlight = id; state.lastT = -1; render(); } },
     onChange: (f) => listeners.push(f),
     // 解析結果をそのまま読み込む（段階⑤の「読み込み」と動作確認で使う）
-    setResult(result, { teams, edits, shots } = {}) {
+    setResult(result, { teams, edits, shots, pointRule } = {}) {
       state.result = result;
       state.teams = { a: [], b: [], ref: [], ...(teams || {}) };
       state.edits = edits || {};
       state.shots = shots || [];
+      state.pointRule = pointRule in POINTS ? pointRule : 'normal';
       state.undo = [];
       state.done = '';
       state.selected = null;

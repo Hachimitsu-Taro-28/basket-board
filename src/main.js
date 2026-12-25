@@ -71,6 +71,7 @@ const shotView = setupShotView({
   ui: {
     sceneRange: $('scene-range'),
     rangeBtns: buttons('shot-range'),
+    ruleBtns: buttons('point-rule'),
     check: $('shot-check'),
     table: $('shot-table'),
     totals: $('shot-totals'),
@@ -79,6 +80,7 @@ const shotView = setupShotView({
     who: $('shot-who'),
     time: $('shot-time'),
     count: $('shot-count'),
+    score: $('shot-score'),
     prev: $('shot-prev'),
     next: $('shot-next'),
     again: $('shot-again'),
