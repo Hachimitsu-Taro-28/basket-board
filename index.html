@@ -122,10 +122,59 @@
         <p id="video-empty" class="empty">「1 動画」の「選ぶ」から<br>撮影した動画を開いてください</p>
       </div>
       <!-- 分析：選手ごとの数字 -->
-      <div id="scene-card">
-        <div class="scene-scroll"><table id="scene-table"></table></div>
-        <div class="scene-totals"><span>チーム合計</span><span id="scene-totals"></span></div>
-        <p class="scene-note">相手との距離は、一番近い相手との平均。番号とボールは自動で、間違うことがあります。</p>
+      <div id="scene-card" class="stats-card">
+        <div class="stats-scroll"><table id="scene-table" class="stats"></table></div>
+        <div class="stats-totals"><span>チーム合計</span><span id="scene-totals"></span></div>
+        <p class="stats-note">相手との距離は、一番近い相手との平均。番号とボールは自動で、間違うことがあります。</p>
+      </div>
+      <!-- 分析（シュート）：選手ごとの本数 -->
+      <div id="shot-list" class="stats-card">
+        <div class="stats-scroll"><table id="shot-table" class="stats"></table></div>
+        <div class="shot-foot">
+          <div>
+            <div class="stats-totals"><span>チーム合計</span><span id="shot-totals"></span></div>
+            <p id="shot-note" class="stats-note"></p>
+          </div>
+          <button id="shot-add" class="btn">＋ シュートを足す</button>
+        </div>
+      </div>
+      <!-- 分析（シュート）：開いた1本を確かめて直す -->
+      <div id="shot-card">
+        <div class="shot-row">
+          <button id="shot-prev" class="btn">前へ</button>
+          <div class="shot-title"><div><b id="shot-who"></b><b id="shot-time"></b></div><small id="shot-count"></small></div>
+          <button id="shot-next" class="btn">次へ</button>
+          <button id="shot-again" class="btn">もう一度</button>
+          <button id="shot-close" class="btn">閉じる</button>
+          <button id="shot-cancel" class="btn">やめる</button>
+        </div>
+        <div id="shot-edit" class="shot-body">
+          <div class="shot-row">
+            <div id="shot-made" class="seg">
+              <button data-v="yes">○ 入った</button>
+              <button data-v="no">× 外れた</button>
+            </div>
+            <div id="shot-zone" class="seg">
+              <button data-v="in">3P線の内</button>
+              <button data-v="out">3P線の外</button>
+              <button data-v="ft">フリースロー</button>
+            </div>
+          </div>
+          <div class="shot-row shot-acts">
+            <button id="shot-ok" class="btn primary"></button>
+            <button id="shot-change" class="btn">打った人を変える</button>
+            <button id="shot-off" class="btn">シュートではない</button>
+          </div>
+        </div>
+        <!-- 人をタップしてもらうとき・一覧から消したあと -->
+        <div id="shot-help" class="shot-body">
+          <p id="shot-ask" role="status"></p>
+          <div class="shot-row shot-acts">
+            <button id="shot-earlier" class="btn">少し前</button>
+            <button id="shot-later" class="btn">少し後</button>
+            <button id="shot-undo" class="btn">元に戻す</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -148,6 +197,7 @@
         <div class="seg" id="scene-draw">
           <button data-v="trail">動いた線</button>
           <button data-v="heat">ヒートマップ</button>
+          <button data-v="shots">シュート</button>
           <button data-v="none">なし</button>
         </div>
         <span id="scene-range"></span>
@@ -159,6 +209,16 @@
       <div id="ball-band" class="ball-band">
         <b>ボール</b>
         <div id="ball-parts"></div>
+      </div>
+      <!-- 分析（シュート）：どこからどこまでを出すか、印の見方、確かめるボタン -->
+      <div id="shot-bar">
+        <div class="seg" id="shot-range">
+          <button data-v="all">動画全体</button>
+          <button data-v="scene">選んだ場面</button>
+        </div>
+        <span class="shot-key"><svg viewBox="-.5 -.5 1 1"><circle r=".3" /></svg>入った</span>
+        <span class="shot-key"><svg viewBox="-.5 -.5 1 1"><path d="M-.27,-.27L.27,.27M.27,-.27L-.27,.27" /></svg>外れた</span>
+        <button id="shot-check" class="btn"></button>
       </div>
       <svg id="court" viewBox="-0.8 -0.8 16.6 15.6" xmlns="http://www.w3.org/2000/svg"></svg>
       <!-- 手動マーカーの操作 -->

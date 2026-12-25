@@ -112,6 +112,7 @@ export function setupScreens({ main, calibration, analysis, sceneView }) {
   return {
     refresh,
     show,
+    showVideo() { if (main.classList.contains('mode-court')) setMode('both'); }, // 「作戦盤だけ」のとき、動画も出す
     get screen() { return screen; },
     afterLoad() { show(screenAfterLoad({ analyzed: usable(), teamsReady: analysis.teamsReady })); },
     // 新しい動画を開いたとき（開けなかったときは null）

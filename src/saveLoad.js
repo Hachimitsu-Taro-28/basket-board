@@ -19,7 +19,7 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
     return buildSave({
       video,
       calibration: calibration.points,
-      analysis: r ? { result: r, teams: analysis.teams, edits: analysis.edits } : null,
+      analysis: r ? { result: r, teams: analysis.teams, edits: analysis.edits, shots: analysis.shots } : null,
       markers: markers.getState(),
       scenes: scenes ? scenes.get() : [],
       savedAt: new Date(),
@@ -36,7 +36,8 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
     try {
       calibration.setPoints(data.calibration);
       if (data.analysis) {
-        analysis.setResult(data.analysis.result, { teams: data.analysis.teams, edits: data.analysis.edits });
+        const { result, teams, edits, shots } = data.analysis;
+        analysis.setResult(result, { teams, edits, shots });
       } else {
         analysis.clear();
       }

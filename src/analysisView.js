@@ -4,6 +4,7 @@ import { el } from './court.js';
 import { analyzeVideo } from './analysis.js';
 import { buildTracks } from './tracking.js';
 import { buildPossession } from './possession.js';
+import { findShots, mergeShots } from './shots.js';
 import { labToRgb } from './colors.js';
 import { fmtDuration } from './saveFile.js';
 
@@ -46,7 +47,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   const quality = setupSeg($('an-quality'), 'hoops', () => updateEstimate());
   const fps = setupSeg($('an-fps'), '3', () => updateEstimate());
 
-  let onPick = null; // 分析で選手をタップしたとき
+  let onPick = null; // 分析で人をタップしたとき（無効・チーム不明の人も）
   let onTeamsDone = null; // チーム色の登録が済んだとき
   const notify = () => listeners.forEach((f) => f());
   const listeners = []; // 解析結果・チーム色・手直しが変わったときに知らせる先（自動保存用）
@@ -56,13 +57,16 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     edits: {}, // "枚目:何人目" → { team, hidden, x, y, label, ball, prev（同じ人の、ひとつ前の枠） }
     undo: [],
     done: '', // 入れ替わりを直したあとに出す案内
+    shots: [], // シュートの、直した・足した記録（中身は shots.js）
+    found: [], // 自動で見つけたシュート
+    shotList: [], // 2つを合わせた、シュートの一覧
     tracking: null,
     possession: null, // だれがボールを持っていたか（バスケ専用AIで解析したときだけ）
     selected: null, // 選んでいるチェーン
     picking: false, // チーム色の登録中
     show: true, // 作戦盤に解析結果を出すか（準備で手動マーカーを使うときは出さない）
     mode: 'view', // 選手をタップしたとき：fix＝修正メニュー、scene＝その選手を強く出す、view＝何もしない
-    highlight: null, // 分析で強く出している選手 "a3" など
+    highlight: null, // 分析で強く出している選手 "a3" など（番号のない人は、その追跡のつながり）
     boxes: true,
     running: false,
     stop: false,
@@ -85,7 +89,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
 
   openBtn.addEventListener('click', () => {
     if (!calibration.ready) { alert('先に「📐 位置合わせ」をしてください。'); return; }
-    if (state.result && !confirm('解析をやり直すと、チーム色の登録と手直しした内容は消えます。やり直しますか？')) return;
+    if (state.result && !confirm('解析をやり直すと、チーム色の登録と、手直し・シュートの直しは消えます。やり直しますか？')) return;
     stopPicking();
     video.pause();
     $('an-setup').hidden = false;
@@ -145,6 +149,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
         state.result = result;
         state.teams = { a: [], b: [], ref: [] };
         state.edits = {};
+        state.shots = [];
         state.undo = [];
         state.selected = null;
         state.show = true;
@@ -177,7 +182,14 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       state.tracking = null;
       state.selected = null;
     }
-    state.possession = state.tracking && buildPossession(state.result, state.tracking, state.edits);
+    state.found = state.tracking ? findShots(state.result, state.tracking, calibration) : [];
+    recountShots();
+  }
+  // シュートの一覧と、だれがボールを持っていたか。シュートだけを直したときは、追跡をやり直さずにここだけ計算する
+  function recountShots() {
+    state.shotList = state.tracking ? mergeShots(state.found, state.shots, state.tracking) : [];
+    const listed = state.result?.rim ? state.shotList : null; // リングを見張っていない解析では、前のとおり打つ姿勢から決める
+    state.possession = state.tracking && buildPossession(state.result, state.tracking, state.edits, listed);
     state.lastT = -1;
     update();
     listeners.forEach((f) => f());
@@ -291,6 +303,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     render();
   }
 
+  // 黄色で強く出す人か
+  const isStrong = (c) => c === state.selected || c === state.highlight || c.team + c.label === state.highlight;
+
   function render() {
     boardLayer.replaceChildren();
     boxLayer.replaceChildren();
@@ -302,7 +317,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       // 無効（審判・観客など）とチーム不明の人は作戦盤に出さない（動画の枠をタップすれば割り振れる）
       if (p.team === 'ref' || p.team === 'none') continue;
       const g = el('g', {
-        class: `track-marker team-${p.team}${p.chain === state.selected || p.team + p.label === state.highlight ? ' selected' : ''}`,
+        class: `track-marker team-${p.team}${isStrong(p.chain) ? ' selected' : ''}`,
         transform: `translate(${p.x} ${p.y})`,
       });
       g.chain = p.chain;
@@ -325,7 +340,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
         if (chain && !state.tracking.visible(chain)) chain = null;
         const team = chain ? chain.team : 'none';
         const [x0, y0, x1, y1] = box;
-        const sel = chain && (chain === state.selected || team + chain.label === state.highlight);
+        const sel = chain && isStrong(chain);
         boxLayer.append(el('rect', {
           x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: 'none', rx: 3 * u,
           stroke: sel ? '#ffd400' : TEAM_STROKE[team], 'stroke-width': (sel ? 4 : 2) * u,
@@ -545,7 +560,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       const dist = Math.hypot(q.x - p.x, q.y - p.y);
       if (dist < bestDist) { best = q; bestDist = dist; }
     }
-    if (best && onPick) onPick(best.team + best.label);
+    if (best && onPick) onPick(best.chain);
   }, () => state.mode === 'scene' && !!state.tracking && state.show);
 
   // 動画の上の選手をタップしても選べるようにする
@@ -570,7 +585,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       if (score < bestScore) { best = chain; bestScore = score; }
     });
     if (state.mode === 'scene') {
-      if (best && (best.team === 'a' || best.team === 'b') && onPick) onPick(best.team + best.label);
+      if (best && onPick) onPick(best);
       return;
     }
     if (best) openMenu(best, e.clientX, e.clientY);
@@ -640,6 +655,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   return {
     clear() {
       state.result = null;
+      state.shots = [];
+      state.found = [];
+      state.shotList = [];
       state.tracking = null;
       state.possession = null;
       state.selected = null;
@@ -651,6 +669,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     get possession() { return state.possession; },
     get teams() { return state.teams; },
     get edits() { return state.edits; },
+    get shots() { return state.shots; },
+    get shotList() { return state.shotList; },
+    editShots(list) { state.shots = list; recountShots(); },
     get busy() { return state.running; }, // 解析の途中
     get picking() { return state.picking; }, // チーム色の登録の途中
     get teamsReady() { return teamsReady(); },
@@ -668,10 +689,11 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     setHighlight(id) { if (state.highlight !== id) { state.highlight = id; state.lastT = -1; render(); } },
     onChange: (f) => listeners.push(f),
     // 解析結果をそのまま読み込む（段階⑤の「読み込み」と動作確認で使う）
-    setResult(result, { teams, edits } = {}) {
+    setResult(result, { teams, edits, shots } = {}) {
       state.result = result;
       state.teams = { a: [], b: [], ref: [], ...(teams || {}) };
       state.edits = edits || {};
+      state.shots = shots || [];
       state.undo = [];
       state.done = '';
       state.selected = null;

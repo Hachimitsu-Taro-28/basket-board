@@ -6,6 +6,7 @@ import { setupCalibration } from './calibration.js';
 import { setupAnalysis } from './analysisView.js';
 import { setupSaveLoad } from './saveLoad.js';
 import { setupSceneView } from './sceneView.js';
+import { setupShotView } from './shotView.js';
 import { setupScreens, setupMenu } from './screens.js';
 
 const $ = (id) => document.getElementById(id);
@@ -60,12 +61,52 @@ const analysis = setupAnalysis({
   calibration,
 });
 
+// ---------- 分析：シュート ----------
+const buttons = (id) => [...$(id).querySelectorAll('button')];
+const shotView = setupShotView({
+  video: $('video'),
+  board: svg,
+  main,
+  analysis,
+  ui: {
+    sceneRange: $('scene-range'),
+    rangeBtns: buttons('shot-range'),
+    check: $('shot-check'),
+    table: $('shot-table'),
+    totals: $('shot-totals'),
+    note: $('shot-note'),
+    add: $('shot-add'),
+    who: $('shot-who'),
+    time: $('shot-time'),
+    count: $('shot-count'),
+    prev: $('shot-prev'),
+    next: $('shot-next'),
+    again: $('shot-again'),
+    close: $('shot-close'),
+    cancel: $('shot-cancel'),
+    edit: $('shot-edit'),
+    madeBtns: buttons('shot-made'),
+    zoneBtns: buttons('shot-zone'),
+    ok: $('shot-ok'),
+    change: $('shot-change'),
+    off: $('shot-off'),
+    help: $('shot-help'),
+    ask: $('shot-ask'),
+    earlier: $('shot-earlier'),
+    later: $('shot-later'),
+    undo: $('shot-undo'),
+  },
+  showVideo: () => screens.showVideo(),
+  stopLoop: () => sceneView.stopLoop(),
+});
+
 // ---------- 場面の分析 ----------
 const sceneView = setupSceneView({
   video: $('video'),
   board: svg,
   seekRange: $('seek-range'),
   analysis,
+  shots: shotView,
   ui: {
     range: $('scene-range'),
     startBtn: $('scene-start'),
@@ -83,7 +124,7 @@ const sceneView = setupSceneView({
   onListChange: () => sceneMenu.close(), // 残した場面を開いたら一覧を閉じる
 });
 const sceneMenu = setupMenu($('scene-list-open'), $('scene-list'));
-analysis.onPick((id) => sceneView.toggleSelect(id));
+analysis.onPick((chain) => sceneView.pick(chain));
 analysis.onChange(() => sceneView.refresh());
 
 // ---------- 画面の切り替え（準備・手直し・分析） ----------

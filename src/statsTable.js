@@ -1,0 +1,62 @@
+// 選手ごとの数字の表。見出しを押すと並べ替え、行を押すとその選手を選ぶ（「走った距離」などの表と、シュートの表で使う）
+
+export const TEAM_NAME = { a: '赤', b: '青' };
+export const playerName = (team, label) => `${TEAM_NAME[team]}${label ?? '?'}`;
+
+// columns：番号のあとに並べる列 [{ title, text: (row) => 文字, value: (row) => 並べ替えに使う数 }]
+// onSelect：行を押したとき、選手（"a3" など）を渡す
+// → draw({ rows: [{ team, label, … }], columns, selected, empty: 行がないときの案内 })
+export function createStatsTable(table, onSelect) {
+  const sort = { title: '番号', dir: 1 };
+  const number = { title: '番号', text: (r) => playerName(r.team, r.label), value: (r) => (r.team === 'a' ? 0 : 1000) + (r.label ?? 999) };
+  let last = null;
+
+  function draw(next) {
+    last = next;
+    const { rows, selected, empty } = next;
+    if (!rows.length) {
+      const tr = document.createElement('tr');
+      tr.append(cell('td', empty, 'empty-note'));
+      table.replaceChildren(tr);
+      return;
+    }
+    const columns = [number, ...next.columns];
+    if (!columns.some((c) => c.title === sort.title)) Object.assign(sort, { title: number.title, dir: 1 }); // 並べ替えに使っていた列がなくなった
+    const by = columns.find((c) => c.title === sort.title);
+
+    const head = document.createElement('tr');
+    for (const c of columns) {
+      const th = cell('th', c.title + (c !== by ? '' : sort.dir > 0 ? ' ▲' : ' ▼'));
+      th.addEventListener('click', () => {
+        if (c === by) sort.dir *= -1;
+        else Object.assign(sort, { title: c.title, dir: c === number ? 1 : -1 });
+        draw(last);
+      });
+      head.append(th);
+    }
+    const body = document.createElement('tbody');
+    for (const r of [...rows].sort((p, q) => (by.value(p) - by.value(q)) * sort.dir)) {
+      const id = r.team + r.label, tr = document.createElement('tr');
+      tr.className = `team-${r.team}${id === selected ? ' sel' : ''}`;
+      tr.append(...columns.map((c) => cell('td', c.text(r))));
+      tr.addEventListener('click', () => onSelect(id));
+      body.append(tr);
+    }
+    const thead = document.createElement('thead');
+    thead.append(head);
+    table.replaceChildren(thead, body);
+  }
+  return draw;
+}
+
+function cell(tag, text, cls = '') {
+  const e = document.createElement(tag);
+  e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+
+// チームの合計。texts：{ a: 文字, b: 文字 }（出さないチームは入れない）
+export function drawTotals(box, texts) {
+  box.replaceChildren(...['a', 'b'].filter((team) => texts[team]).map((team) => cell('b', `${TEAM_NAME[team]} ${texts[team]}`, `team-${team}`)));
+}

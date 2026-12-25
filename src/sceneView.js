@@ -1,34 +1,34 @@
 // 場面の分析：場面を選んで、その間の選手ごとの数字（表）と、動いた線・ヒートマップ（作戦盤）を出す
+// （「シュート」を選んでいる間の表と印は shotView.js）
 import { el } from './court.js';
 import { ballStats } from './possession.js';
 import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid } from './sceneStats.js';
+import { createStatsTable, drawTotals, playerName } from './statsTable.js';
 
 const COLOR = { a: '#e23b3b', b: '#2f6fe0' };
-const NAME = { a: '赤', b: '青' };
 const DEFAULT_LEN = 5; // 最初に選ぶ場面の長さ（今の時刻までの秒数）
 const SHOT_LABEL_SEC = 15; // これより長い場面では、帯の「シュート」を文字なしの細い印にする
 const GAP = 1.0; // 線をつなげない途切れ（秒）
 
+// 表の列：選手の数字 key を、その書き方で（数字が出ていなければ「–」）
+const column = (title, key, write) => ({ title, text: (r) => (r[key] == null ? '–' : write(r[key])), value: (r) => r[key] ?? -1 });
 const COLUMNS = [
-  { key: 'label', title: '番号' },
-  { key: 'distance', title: '走った距離' },
-  { key: 'maxSpeed', title: '最高速度' },
-  { key: 'avgSpeed', title: '平均速度' },
-  { key: 'nearestOpp', title: '相手との距離' },
-  { key: 'hold', title: '持った時間' },
-  { key: 'passes', title: 'パス' },
+  column('走った距離', 'distance', (v) => `${Math.round(v)} m`),
+  column('最高速度', 'maxSpeed', (v) => `${v.toFixed(1)} km/h`),
+  column('平均速度', 'avgSpeed', (v) => `${v.toFixed(1)} km/h`),
+  column('相手との距離', 'nearestOpp', (v) => `${v.toFixed(1)} m`),
+  column('持った時間', 'hold', (v) => `${v.toFixed(1)}秒`),
+  column('パス', 'passes', (v) => `${v}本`),
 ];
 
 const fmtT = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
-const who = (team, label) => `${NAME[team]}${label ?? '?'}`;
 
-export function setupSceneView({ video, board, seekRange, analysis, ui, onChange, onListChange }) {
+export function setupSceneView({ video, board, seekRange, analysis, shots, ui, onChange, onListChange }) {
   const st = {
     open: false,
     scene: null, // { t0, t1 }
     draw: 'trail',
     selected: null, // 強く出す選手 "a3" など
-    sort: { key: 'label', dir: 1 },
     loop: false,
     scenes: [], // 名前を付けて残した場面 [{ name, t0, t1 }]
     current: null, // 残した場面のうち、いま開いているもの
@@ -51,10 +51,14 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
   board.insertBefore(defs, board.firstChild);
   board.insertBefore(layer, board.querySelector('.detections'));
 
-  // 作戦盤に出すもの（動いた線／ヒートマップ／なし）
+  // 作戦盤に出すもの（動いた線／ヒートマップ／シュート／なし）
   const drawBtns = ui.draw.querySelectorAll('button');
-  const setDraw = (v) => { st.draw = v; drawBtns.forEach((b) => b.classList.toggle('on', b.dataset.v === v)); };
-  drawBtns.forEach((b) => b.addEventListener('click', () => { setDraw(b.dataset.v); renderBoard(); }));
+  const setDraw = (v) => {
+    st.draw = v;
+    drawBtns.forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+    shots.setOpen(st.open && v === 'shots');
+  };
+  drawBtns.forEach((b) => b.addEventListener('click', () => { setDraw(b.dataset.v); renderTable(); renderBoard(); }));
   setDraw(st.draw);
 
   // ---------- 計算 ----------
@@ -78,6 +82,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     setLoop(false);
     compute();
     renderAll();
+    shots.setScene(st.scene, true);
   }
 
   // ---------- 表示 ----------
@@ -100,65 +105,13 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     }
   }
 
+  const drawTable = createStatsTable(ui.table, toggleSelect);
   function renderTable() {
-    const tbl = ui.table;
-    tbl.replaceChildren();
-    ui.totals.replaceChildren();
-    analysis.setHighlight(st.open ? st.selected : null);
-    const stats = st.stats;
-    if (!stats || !stats.rows.length) {
-      const tr = document.createElement('tr');
-      const td = document.createElement('td');
-      td.className = 'scene-empty';
-      td.textContent = 'この場面には、作戦盤に出ている選手がいません。';
-      tr.append(td);
-      tbl.append(tr);
-      return;
-    }
-    const head = document.createElement('tr');
-    for (const c of COLUMNS) {
-      const th = document.createElement('th');
-      th.textContent = c.title + (st.sort.key === c.key ? (st.sort.dir > 0 ? ' ▲' : ' ▼') : '');
-      th.addEventListener('click', () => {
-        if (st.sort.key === c.key) st.sort.dir *= -1;
-        else st.sort = { key: c.key, dir: c.key === 'label' ? 1 : -1 };
-        renderTable();
-      });
-      head.append(th);
-    }
-    const thead = document.createElement('thead');
-    thead.append(head);
-    tbl.append(thead);
-
-    const { key, dir } = st.sort;
-    const val = (r) => (key === 'label' ? (r.team === 'a' ? 0 : 1000) + (r.label ?? 999) : r[key] ?? -1);
-    const rows = [...stats.rows].sort((p, q) => (val(p) - val(q)) * dir);
-    const tbody = document.createElement('tbody');
-    for (const r of rows) {
-      const tr = document.createElement('tr');
-      const id = r.team + r.label;
-      tr.className = `team-${r.team}${st.selected === id ? ' sel' : ''}`;
-      const cells = [
-        who(r.team, r.label),
-        `${Math.round(r.distance)} m`,
-        `${r.maxSpeed.toFixed(1)} km/h`,
-        `${r.avgSpeed.toFixed(1)} km/h`,
-        r.nearestOpp == null ? '–' : `${r.nearestOpp.toFixed(1)} m`,
-        r.hold == null ? '–' : `${r.hold.toFixed(1)}秒`,
-        r.passes == null ? '–' : `${r.passes}本`,
-      ];
-      for (const c of cells) { const td = document.createElement('td'); td.textContent = c; tr.append(td); }
-      tr.addEventListener('click', () => toggleSelect(id));
-      tbody.append(tr);
-    }
-    for (const team of ['a', 'b']) {
-      if (!stats.rows.some((r) => r.team === team)) continue;
-      const b = document.createElement('b');
-      b.className = `team-${team}`;
-      b.textContent = `${NAME[team]} ${Math.round(stats.totals[team].distance)} m`;
-      ui.totals.append(b);
-    }
-    tbl.append(tbody);
+    if (st.draw !== 'shots') analysis.setHighlight(st.open ? st.selected : null); // シュートの間は、shotView が決める
+    const rows = st.stats?.rows ?? [];
+    drawTable({ rows, columns: COLUMNS, selected: st.selected, empty: 'この場面には、作戦盤に出ている選手がいません。' });
+    const total = (team) => (rows.some((r) => r.team === team) ? `${Math.round(st.stats.totals[team].distance)} m` : '');
+    drawTotals(ui.totals, { a: total('a'), b: total('b') });
   }
 
   // ボールの帯：だれがいつ持っていたか。押すと、その始まりの時刻へ移る
@@ -185,7 +138,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
       return b;
     };
     for (const p of st.ball.parts) {
-      const name = p.chain ? who(p.chain.team, p.chain.label) : '';
+      const name = p.chain ? playerName(p.chain.team, p.chain.label) : '';
       add(p.chain ? `team-${p.chain.team}` : 'unknown', name, p.t0, name || '分からない').style.flexGrow = p.t1 - p.t0;
       if (p.shot) add(`shot${long ? ' thin' : ''}`, long ? '' : 'シュート', Math.max(p.t0, p.t1 - 0.01), 'シュート');
     }
@@ -201,7 +154,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
 
   function renderBoard() {
     layer.replaceChildren();
-    if (!st.open || !st.tracks.length || st.draw === 'none') return;
+    if (!st.open || !st.tracks.length) return;
     const isSel = (t) => !st.selected || t.team + t.label === st.selected;
 
     if (st.draw === 'trail') {
@@ -225,7 +178,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
         });
         const last = t.samples[t.samples.length - 1];
         const label = el('text', { x: last.x + 0.35, y: last.y - 0.3, 'font-size': 0.45, fill: COLOR[t.team], 'font-weight': 700, class: 'scene-label' });
-        label.textContent = who(t.team, t.label);
+        label.textContent = playerName(t.team, t.label);
         g.append(label);
         layer.append(g);
       }
@@ -327,6 +280,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     st.loop = on;
     ui.loopBtn.classList.toggle('on', on);
     if (on && st.scene) {
+      shots.keepPlaying(); // 開いていたシュートの終わりで止まらないように
       video.currentTime = st.scene.t0;
       video.play();
       requestAnimationFrame(loopTick);
@@ -344,9 +298,13 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     if (st.open === on) return;
     st.open = on;
     if (!on) setLoop(false);
-    if (on && !st.scene) st.scene = initialScene(video.currentTime || 0, video.duration || 0, DEFAULT_LEN);
+    if (on && !st.scene) {
+      st.scene = initialScene(video.currentTime || 0, video.duration || 0, DEFAULT_LEN);
+      shots.setScene(st.scene, false);
+    }
     compute();
     renderAll();
+    shots.setOpen(on && st.draw === 'shots');
   }
   // 「ここから」を今の終わりより後で押したら、そこから新しく5秒の場面にする（「ここまで」も同じ考え方）
   ui.startBtn.addEventListener('click', () => {
@@ -372,7 +330,12 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
 
   return {
     setOpen,
-    toggleSelect,
+    // 動画か作戦盤で人をタップしたとき
+    pick(chain) {
+      if (st.draw === 'shots') shots.pick(chain);
+      else toggleSelect(chain.team + chain.label);
+    },
+    stopLoop: () => { if (st.loop) setLoop(false); },
     get scenes() { return st.scenes.map((s) => ({ ...s })); },
     setScenes(list) {
       st.current = null;
@@ -384,6 +347,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
       if (!st.open) return;
       compute();
       renderAll();
+      shots.refresh();
     },
     // 新しい動画を開いたとき：場面も残した場面も、まっさらにする
     reset() {
@@ -397,6 +361,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
       st.ball = null;
       layer.replaceChildren();
       renderList();
+      shots.reset();
     },
   };
 }
