@@ -7,7 +7,7 @@
 // 1. 1コマずつ、全員の合計がいちばん小さくなる組み合わせでつなぐ（最初の答え）
 // 2. 2人の「ここから先」か「この間だけ」を入れ替えて合計が下がるなら入れ替える。下がらなくなるまで続ける
 // 3. 確実にどちらのチームか分かった人の服の色を見本に足し、2 をもう一度（影や照明で色が違って見える人のため）
-// 4. 同じチームでも人によって違うパンツの色を手がかりに足し、2 をもう一度
+// 4. 同じチームでも人によって違う、上着とパンツの色を手がかりに足し、2 をもう一度
 //
 // 手直しはここでは使わない。1人直しただけで、ほかの人の印まで変わらないようにするため。
 import { packPalette, paletteSim } from './colors.js';
@@ -25,7 +25,7 @@ const APPEAR = 8; // コートの途中で急に現れる・消える
 const APPEAR_EDGE = 2; // コートや画面の端で現れる・消える
 const TEAM = 2.5; // 服の色とチームの食い違い
 const REF = 1.2; // AIが審判と見分けた人を選手とする・見分けていない人を無効とする
-const LOOK = 0.035; // パンツの色が違う2つの枠を同じ人とする（1組ごと）
+const LOOK = 0.035; // 上着やパンツの色が違う2つの枠を同じ人とする（1組ごと）
 const NEAR_NOW = 1; // 手直しで入れ替える所を探すとき、いまから離れる（1秒ごと）
 
 const REACH = 2; // 次に見つかるまでに動ける距離は、足元のぶれ（m）と
@@ -33,8 +33,8 @@ const RUN = 6; // 走る速さ（m/秒）の分まで
 const MAX_LOST_SEC = 4; // これより長く見失ったら、つながない
 const SWAP_SEC = 2; // 「この間だけ」入れ替えるのを試す長さ
 const CHUNK_SEC = 15; // 先に整える区切りの長さ
-const LOOK_SEC = 3; // パンツの色を比べるのは、この時間の中の枠どうし（離れた場所では照明が違うため）
-const LOOK_MAX = 6; // パンツの色で変わる点数の、およその上限（これより悪い入れ替えは調べない）
+const LOOK_SEC = 3; // 上着やパンツの色を比べるのは、この時間の中の枠どうし（離れた場所では照明が違うため）
+const LOOK_MAX = 6; // 上着やパンツの色で変わる点数の、およその上限（これより悪い入れ替えは調べない）
 const COLOR_FAR = 32; // 色の違い（0〜40）がこれより大きければ、似ていないとみなす
 const TRACK_MARGIN = 2.5; // コートの外側この距離（m）までの人は追う（スローインの選手など）
 
@@ -131,7 +131,7 @@ function coverOf(box, dets) {
 function colorsOf({ c, c2, p, p2 }) {
   const palette = (many, one) => many || (one ? [[...one, 100]] : null); // 組み合わせがない古い解析結果は、1色だけとして扱う
   const torso = palette(p, c), shorts = palette(p2, c2);
-  return { torso: packPalette(torso || []), shorts: shorts && packPalette(shorts), shortsColors: shorts };
+  return { torso: packPalette(torso || []), torsoColors: torso, shorts: shorts && packPalette(shorts), shortsColors: shorts };
 }
 
 // いちばん近い見本との色の違い（0〜40）。見本が多いときは、変わった見本1つに引っぱられないよう近い3つの平均
@@ -480,15 +480,27 @@ function swapAll(tracks, s, f0, f1) {
   return tracks;
 }
 
-// ---------- 4. パンツの色 ----------
-// 同じ人の枠どうしと、同じチームの別の人の枠どうしで、パンツの色の近さがどれだけ違うかを調べ、
-// 違いが大きい動画ほど強い手がかりにする（みんな同じパンツなら使わない → null）
+// ---------- 4. 同じチームの中での、服の色の違い ----------
+// 上着とパンツのそれぞれで、同じ人の枠どうしと、同じチームの別の人の枠どうしの、色の近さがどれだけ違うかを調べ、
+// 違いが大きい動画ほど強い手がかりにする（どちらもみんな同じ色なら使わない → null）
 function learnLook(tracks, all, fps) {
-  const seen = all.filter((d) => d.cover < 0.25 && d.shortsColors);
+  const seen = all.filter((d) => d.cover < 0.25);
+  const players = tracks.filter((pts) => pts.length >= 4).map((pts) => ({ team: teamOf(pts).team, pts })).filter((p) => p.team !== 'ref');
+  const parts = ['torso', 'shorts'].map((part) => partLook(part, seen, players)).filter(Boolean);
+  // 上着とパンツを1つの数字の列につなぐ。違いが大きいほうが強く効くように、強さの分だけ伸ばしておく
+  for (const d of all) d.look = null;
+  for (const d of seen) {
+    if (parts.every(({ looks }) => looks.has(d))) d.look = Float64Array.from(parts.flatMap(({ looks, weight }) => looks.get(d).map((v) => v * Math.sqrt(weight))));
+  }
+  return parts.length ? lookScore(parts.reduce((n, p) => n + p.size, 0), parts.reduce((n, p) => n + p.weight * p.middle, 0), fps) : null;
+}
+
+// part（torso＝上着・shorts＝パンツ）の色で、同じチームの人どうしを見分けられるか
+function partLook(part, seen, players) {
   // 動画によく出てくる色を選び、「それぞれの色にどれだけ似ているか」の数字の列にする（足し算だけで比べられる）
   const bins = new Map();
-  for (const { shortsColors } of seen) {
-    for (const [l, a, b, w] of shortsColors) {
+  for (const d of seen) {
+    for (const [l, a, b, w] of d[`${part}Colors`] || []) {
       const key = `${Math.round(l / 30)},${Math.round(a / 15)},${Math.round(b / 15)}`;
       const sum = bins.get(key) || [0, 0, 0, 0];
       [l, a, b].forEach((v, k) => { sum[k] += v * w; });
@@ -497,26 +509,26 @@ function learnLook(tracks, all, fps) {
     }
   }
   const main = [...bins.values()].sort((p, q) => q[3] - p[3]).slice(0, 12).map(([l, a, b, w]) => packPalette([[l / w, a / w, b / w, 1]]));
-  const M = main.length;
-  for (const d of all) d.look = null;
+  const looks = new Map();
   for (const d of seen) {
-    const v = main.map((m) => paletteSim(d.shorts, m));
-    const n = Math.hypot(...v);
-    if (n > 1e-3) d.look = Float64Array.from(v, (q) => q / n);
+    if (!d[part]) continue;
+    const v = main.map((m) => paletteSim(d[part], m)), n = Math.hypot(...v);
+    if (n > 1e-3) looks.set(d, v.map((q) => q / n));
   }
 
   // 同じ人どうし・別の人どうしの近さの平均とばらつき
   const same = [0, 0, 0], other = [0, 0, 0];
   const add = (to, p, q) => {
     if (Math.abs(p.t - q.t) < 0.6 || Math.abs(p.t - q.t) > LOOK_SEC) return;
+    const u = looks.get(p), w = looks.get(q);
     let v = 0;
-    for (let m = 0; m < M; m++) v += p.look[m] * q.look[m];
+    for (let m = 0; m < u.length; m++) v += u[m] * w[m];
     to[0]++; to[1] += v; to[2] += v * v;
   };
-  const players = tracks.filter((pts) => pts.length >= 4).map((pts) => ({ team: teamOf(pts).team, pts: pts.filter((d) => d.look) })).filter((p) => p.team !== 'ref');
-  players.forEach((P, i) => {
+  const known = players.map(({ team, pts }) => ({ team, pts: pts.filter((d) => looks.has(d)) }));
+  known.forEach((P, i) => {
     P.pts.forEach((p, k) => { for (let j = k + 1; j < P.pts.length && P.pts[j].t - p.t <= LOOK_SEC; j++) add(same, p, P.pts[j]); });
-    for (const Q of players.slice(i + 1)) {
+    for (const Q of known.slice(i + 1)) {
       if (Q.team !== P.team) continue;
       let k = 0;
       for (const p of P.pts) {
@@ -529,10 +541,10 @@ function learnLook(tracks, all, fps) {
   const [ms, mo] = [same, other].map(([n, v]) => v / n), middle = (ms + mo) / 2;
   if (ms <= mo) return null;
   const spread = (same[2] / same[0] - ms * ms + other[2] / other[0] - mo * mo) / 2;
-  return lookScore(M, Math.min((ms - mo) / (spread || 1e-9), 3 / (1 - middle + 1e-9)), middle, fps);
+  return { looks, size: main.length, weight: Math.min((ms - mo) / (spread || 1e-9), 3 / (1 - middle + 1e-9)), middle };
 }
 
-function lookScore(M, weight, middle, fps) {
+function lookScore(M, middle, fps) {
   const reach = Math.round(LOOK_SEC * fps); // 時刻は端数が出て「ちょうど3秒」の判定がぶれるので、コマ数で数える
   // H の hs〜he と T の ts〜te の、LOOK_SEC 以内の枠どうしの近さ（同じ人らしいほど大きい）
   function between(H, hs, he, T, ts, te) {
@@ -565,7 +577,7 @@ function lookScore(M, weight, middle, fps) {
     gain(A, B, x, y, x2, y2) {
       const cross = between(A, 0, x, B, y, y2) + between(B, 0, y, A, x, x2) - between(A, 0, x, A, x, x2) - between(B, 0, y, B, y, y2)
         + between(B, y, y2, A, x2, A.n) + between(A, x, x2, B, y2, B.n) - between(A, x, x2, A, x2, A.n) - between(B, y, y2, B, y2, B.n);
-      return (LOOK * weight * 3 * cross) / fps;
+      return (LOOK * 3 * cross) / fps;
     },
   };
 }

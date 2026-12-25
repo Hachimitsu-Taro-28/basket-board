@@ -143,6 +143,18 @@ test('teammates who meet and turn back are told apart by their shorts', () => {
   assert.equal(right.length, 1);
 });
 
+test('teammates in different shirts who meet and turn back keep their own marks', () => {
+  // 練習で、同じチームでも上着（ビブスやTシャツ）の色が1人ずつ違う。パンツは2人とも同じ
+  const LIME = [85, -45, 65];
+  const back = (x0, dir, c, hide) => (f) => (f === hide ? null : { x: x0 + dir * 0.5 * Math.max(0, 4 - Math.abs(f - 20)), y: 5, c, c2: BLACK });
+  const { result, keys } = scene([back(3, 1, LIME, -1), back(7, -1, WHITE, 20)], 41);
+  const tr = buildTracks(result, calibration, { a: [{ c: LIME, c2: BLACK }, { c: WHITE, c2: BLACK }], b: [{ c: BLUE, c2: BLUE }], ref: [] }, {});
+  const [left, right] = keys.map((k) => marks(tr, k));
+  assert.equal(left.length, 1);
+  assert.equal(right.length, 1);
+  assert.notDeepEqual(left, right);
+});
+
 test('the colour of a team in the shade is learned from players seen in both light and shade', () => {
   const SHADE = [22, 25, 12]; // 影に入った赤。登録した赤とは違って見える
   const wear = (c) => ({ c, c2: c, p: [[...c, 100]], p2: [[...c, 100]] });
