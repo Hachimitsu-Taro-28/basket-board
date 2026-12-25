@@ -41,27 +41,34 @@ function limitTeams(chains, frames) {
   }
 }
 
-// 入れ替わりの手直し（edits の prev＝「この枠の人の、ひとつ前の枠はこれ」）に合わせて、つながりを入れ替える。
-// もう同じ人としてつながっていれば何もしないので、位置合わせやチームの色を直してつなぎ方が変わっても使える
+// 入れ替わりの手直しに合わせて、つながりを組み替える。
+// edits の prev は「この枠の人の、ひとつ前の枠はこれ」（null なら、この枠から始まる）。もうそうつながっていれば何も変わらないので、
+// 位置合わせやチームの色を直して、自動のつなぎ方が変わっても使える
 function joinByHand(tracks, edits) {
-  const keys = Object.keys(edits).filter((key) => edits[key].prev).sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
-  if (!keys.length) return tracks;
-  const list = tracks.map((c) => ({ ...c }));
-  const find = (key) => {
-    const c = list.find(({ pts }) => pts.some((p) => p.key === key));
-    return c && { c, i: c.pts.findIndex((p) => p.key === key) };
-  };
-  for (const key of keys) {
-    const before = find(edits[key].prev), after = find(key);
-    if (!before || !after || before.c === after.c) continue;
-    const P = before.c.pts, Q = after.c.pts, j = after.i;
-    let i = before.i + 1;
-    // 間にある枠は、もう1人のもの。その人にも同じ時刻の枠があるときは、そのままにする
-    if (j > 0 && P[i]?.fi <= Q[j - 1].fi) while (P[i]?.fi < Q[j].fi) i++;
-    before.c.pts = P.slice(0, i).concat(Q.slice(j));
-    after.c.pts = Q.slice(0, j).concat(P.slice(i));
+  if (!Object.values(edits).some((e) => e.prev !== undefined)) return tracks;
+  const boxes = new Map(), auto = new Map(); // 枠の名前 → 枠、枠 → 自動でつないだ次の枠
+  for (const { pts } of tracks) pts.forEach((p, i) => { boxes.set(p.key, p); auto.set(p, pts[i + 1]); });
+  const before = new Map(), after = new Map(); // 手直しでつないだ、前の枠と次の枠
+  for (const [key, { prev }] of Object.entries(edits)) {
+    const p = boxes.get(key), q = boxes.get(prev);
+    if (!p || (prev !== null && !(q?.fi < p.fi))) continue;
+    before.delete(after.get(q)); // 同じ枠の続きが2つ記録されていたら、片方だけを使う（下の next が終わらなくなるため）
+    before.set(p, q);
+    if (q) after.set(q, p);
   }
-  return list.filter((c) => c.pts.length);
+  const next = (p) => {
+    if (after.has(p)) return after.get(p);
+    // 次の枠が手直しでほかの人へ移っていたら、その人の続きだった枠をもらう（2人の入れ替え）
+    let q = auto.get(p);
+    while (before.has(q)) q = auto.get(before.get(q));
+    return q?.fi > p.fi ? q : undefined;
+  };
+  const rest = new Set([...boxes.values()].map(next)); // だれかの続きになっている枠
+  return tracks.flatMap((c) => c.pts.filter((p) => !rest.has(p)).map((first) => {
+    const pts = [];
+    for (let p = first; p; p = next(p)) pts.push(p);
+    return { ...c, pts };
+  }));
 }
 
 export function buildTracks(result, calibration, teams, edits) {
@@ -76,7 +83,7 @@ export function buildTracks(result, calibration, teams, edits) {
     for (const { fi, di, key, t, x, y, box } of found) {
       const e = edits[key] || {};
       if (e.hidden) continue;
-      pts.push({ fi, di, key, t, box, x: e.x ?? x, y: e.y ?? y, team: e.team, label: e.label, edited: e.x != null, hasEdit: Object.keys(e).length > 0 });
+      pts.push({ fi, di, key, t, box, x: e.x ?? x, y: e.y ?? y, team: e.team, label: e.label, edited: e.x != null, hasEdit: Object.values(e).some((v) => v != null) });
     }
     // 1回しか見つからなかったもの（見間違いが多い）は捨てる。ただし手動で直したものは残す
     if (!pts.length || (pts.length < 2 && !pts[0].hasEdit)) continue;
@@ -169,8 +176,9 @@ export function buildTracks(result, calibration, teams, edits) {
     chains,
     keyToChain,
     visible,
-    // 時刻 t より前に出ていた、同じチームのほかの番号
+    // 時刻 t より前に出ていた、同じチームのほかの番号（入れ替わりを直すときに選ぶ）。番号のない人（ずっとコートの外）は直せない
     numbersBefore(chain, t) {
+      if (chain.label == null) return [];
       const now = frameAt(t);
       const list = sameTeam(chain).filter((c) => c.label !== chain.label && c.pts[0].fi < now);
       return [...new Set(list.map((c) => c.label))].sort((a, b) => a - b);
@@ -188,7 +196,7 @@ export function buildTracks(result, calibration, teams, edits) {
       // f の直前の枠から、もう1人の f 以降の枠へ続くようにする
       for (const [one, other] of [[X, Y], [Y, X]]) {
         const last = one.filter((p) => p.fi < f).pop(), next = other.find((p) => p.fi >= f);
-        if (last && next) change.get(next.key).prev = last.key;
+        if (next) change.get(next.key).prev = last?.key ?? null;
       }
       return { t: result.frames[f].t, edits: [...change] };
     },

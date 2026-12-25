@@ -170,6 +170,16 @@ test('a hand correction on the whole player is always followed', () => {
   assert.deepEqual(keys.map((k) => marks(tr, k)), [['b7'], ['b1']]);
 });
 
+test('an empty record saved by an earlier version is not a hand correction', () => {
+  // 前の版は、だれかを直すと、番号のない人（ずっとコートの外の人・一瞬だけの見間違い）にも { label: null } を残していた
+  const { result, keys } = scene([() => ({ x: 4, y: 5 }), () => ({ x: 17, y: 5 }), (f) => (f < 2 ? { x: 9, y: 9 } : null)], 12);
+  const edits = Object.fromEntries(keys.slice(1).flat().map((k) => [k, { label: null }]));
+  for (const tr of [buildTracks(result, calibration, teams, {}), buildTracks(result, calibration, teams, edits)]) {
+    const [bench, glimpse] = [keys[1], keys[2]].map((k) => tr.keyToChain.get(k[0]));
+    assert.deepEqual([bench.label, glimpse.label, tr.visible(glimpse)], [null, null, false]);
+  }
+});
+
 test('before the team colours are registered, everyone is unknown', () => {
   const { result, keys } = scene([() => ({ x: 4, y: 5 }), () => ({ x: 9, y: 5, c: BLUE }), () => ({ x: 12, y: 5, r: 1 })], 9);
   const tr = buildTracks(result, calibration, { a: [], b: [], ref: [] }, {});
@@ -298,6 +308,46 @@ test('a correction works for a player whose team was set by hand', () => {
   assert.deepEqual([marks(tr, from(left, 9)), marks(tr, from(right, 9))], [['a2'], ['a1']]);
 });
 
+test('when two corrections are about the same moment, the newer one counts', () => {
+  // 1人が見えなくなり、そのあと2人見つかる。まず片方を、そのあともう片方を「見えなくなった人の続き」と直す
+  const { result, keys: [gone, one, two] } = scene([
+    (f) => (f < 10 ? { x: 4, y: 5 } : null),
+    (f) => (f < 12 ? null : { x: 4.5, y: 5 }),
+    (f) => (f < 10 ? null : { x: 3.3, y: 5 }),
+  ], 30);
+  const n = numberOf(buildTracks(result, calibration, teams, {}), gone[0]);
+  let edits = {};
+  for (const [who, other] of [[one, two], [two, one], [one, two]]) {
+    const before = buildTracks(result, calibration, teams, edits);
+    if (numberOf(before, at(who, 20)) === n) continue; // はじめから続きになっている
+    edits = correct(result, edits, at(who, 20), n);
+    const tr = buildTracks(result, calibration, teams, edits);
+    assert.deepEqual(marks(tr, [...gone, ...who]), [`a${n}`]);
+    assert.equal(marks(tr, other).includes(`a${n}`), false);
+    assert.equal(tr.keyToChain.get(gone[0]), tr.keyToChain.get(who[0]));
+  }
+});
+
+test('a correction does not bring back a link that an earlier one cut', () => {
+  // 12コマ目で1人が見えなくなり、同じ時刻に別の人が現れる。まず、ずっと見えている人を「見えなくなった人の続き」と直し、
+  // そのあと、続きは現れた人の方だったと直す
+  const { result, keys: [stay, gone, come] } = scene([
+    () => ({ x: 2, y: 5 }), (f) => (f < 12 ? { x: 6, y: 5 } : null), (f) => (f < 12 ? null : { x: 13, y: 5 })], 30);
+  const auto = buildTracks(result, calibration, teams, {}), [s, g, c] = [stay, gone, come].map((k) => markOf(auto, k[0]));
+  let edits = correct(result, {}, at(stay, 12), numberOf(auto, gone[0]));
+  edits = correct(result, edits, at(come, 12), numberOf(auto, gone[0]));
+  const tr = buildTracks(result, calibration, teams, edits);
+  assert.deepEqual([marks(tr, until(stay, 11)), marks(tr, gone), marks(tr, come), marks(tr, from(stay, 12))], [[s], [g], [g], [c]]);
+});
+
+test('two boxes joined by hand follow each other directly', () => {
+  // 自動では続いていた1人の途中（11コマ目）から、別の人へ続くと直したあと、残りどうしをつないだとき
+  const { result, keys: [left, right] } = scene([() => ({ x: 3, y: 5 }), (f) => (f < 12 ? null : { x: 7, y: 5 })], 30);
+  const tr = buildTracks(result, calibration, teams, { [at(left, 12)]: { prev: at(left, 10) }, [at(right, 12)]: { prev: at(left, 11) } });
+  assert.deepEqual(tr.keyToChain.get(at(left, 0)).pts.map((p) => p.key), left.filter((k) => frameOf(k) !== 11));
+  assert.deepEqual(tr.keyToChain.get(at(left, 11)).pts.map((p) => p.key), [at(left, 11), ...right]);
+});
+
 test('a correction never puts two boxes of the same moment into one player', () => {
   // 位置合わせを直してつなぎ方が変わり、直した2つの枠の間に、どちらの人にも枠があるとき
   const { result, keys: [left, right] } = scene([() => ({ x: 3, y: 5 }), () => ({ x: 7, y: 5 })], 30);
@@ -305,6 +355,14 @@ test('a correction never puts two boxes of the same moment into one player', () 
   for (const c of tr.chains) assert.equal(new Set(c.pts.map((p) => p.fi)).size, c.pts.length);
   assert.equal(tr.keyToChain.size, left.length + right.length);
   assert.equal(tr.keyToChain.get(at(right, 10)), tr.keyToChain.get(at(left, 20)));
+});
+
+test('two records about the same box do not freeze the app', () => {
+  // 位置合わせで一度消えた枠が、別の直しのあとで戻ると、「同じ枠の続き」が2つ残ることがある
+  const { result, keys: [left, right] } = scene([() => ({ x: 3, y: 5 }), () => ({ x: 7, y: 5 })], 30);
+  const prev = at(left, 10);
+  const tr = buildTracks(result, calibration, teams, { [at(left, 11)]: { prev }, [at(right, 11)]: { prev } });
+  assert.deepEqual(tr.chains.flatMap((c) => c.pts.map((p) => p.key)).sort(), [...left, ...right].sort());
 });
 
 test('only the numbers of teammates seen before now can be chosen', () => {
@@ -319,4 +377,11 @@ test('only the numbers of teammates seen before now can be chosen', () => {
   const me = tr.keyToChain.get(keys[1][0]), others = [keys[0][0], keys[2][0]].map((k) => numberOf(tr, k)).sort();
   assert.deepEqual(tr.numbersBefore(me, 4), others);
   assert.deepEqual(tr.numbersBefore(me, 9), [...others, 9]);
+});
+
+test('someone who never enters the court has no number to swap', () => {
+  const { result, keys } = scene([() => ({ x: 4, y: 5 }), () => ({ x: 17, y: 5 })], 12); // 2人目は、ずっとコートの外
+  const tr = buildTracks(result, calibration, teams, {}), bench = tr.keyToChain.get(keys[1][0]);
+  assert.equal(bench.label, null);
+  assert.deepEqual(tr.numbersBefore(bench, 3), []);
 });

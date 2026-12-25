@@ -338,7 +338,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
             x: (x0 + x1) / 2, y: y0 - 4 * u, 'font-size': 14 * u, 'font-weight': 700,
             fill: TEAM_STROKE[team], stroke: '#000', 'stroke-width': 3 * u, 'paint-order': 'stroke', 'text-anchor': 'middle',
           });
-          label.textContent = team === 'ref' ? '無効' : team === 'none' ? '？' : String(chain.label);
+          label.textContent = team === 'ref' ? '無効' : team === 'none' ? '？' : String(chain.label ?? '？');
           boxLayer.append(label);
           if (chain === holder) {
             boxLayer.append(el('circle', { cx: (x0 + x1) / 2 + 13 * u, cy: y0 - 9 * u, r: 5.5 * u, fill: BALL_COLOR, stroke: '#000', 'stroke-width': 1.5 * u }));
@@ -434,7 +434,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     hint.classList.toggle('done', !!state.done);
     if (!c) { menu.hidden = true; return; }
     const isPlayer = c.team === 'a' || c.team === 'b';
-    $('fix-title').textContent = isPlayer ? `${TEAM_NAME[c.team]} ${c.label} を直す`
+    $('fix-title').textContent = isPlayer ? `${TEAM_NAME[c.team]}${c.label == null ? '（番号なし）' : ` ${c.label} `}を直す`
       : c.team === 'ref' ? 'この人を直す（いまは無効）' : 'この人を直す（チーム不明）';
     $('fix-ref').classList.toggle('on', c.team === 'ref');
     $('fix-ref').textContent = c.team === 'ref' ? '無効 ✓' : '無効にする';
@@ -457,7 +457,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     if (state.undo.length > 50) state.undo.shift();
     if (state.tracking) {
       for (const c of state.tracking.chains) {
-        if (c === except || c.manualLabel || (c.team !== 'a' && c.team !== 'b')) continue;
+        if (c === except || c.manualLabel || c.label == null || (c.team !== 'a' && c.team !== 'b')) continue;
         forChain(c, () => ({ label: c.label }));
       }
     }
