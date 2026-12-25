@@ -93,6 +93,11 @@ test('a still picture, a change of light and something that stays are no motion'
   assert.equal(motion(null, pic(), undefined), 0);
 });
 
+test('a camera that moved a little is no motion, and a ball is still seen then', () => {
+  assert.ok(motion(pic(), pic(() => null, 3), pic(() => null, 1)) < 3);
+  assert.ok(motion(pic(), pic(disc(0.4, -0.5, 0.12), 3), pic(() => null, 1)) > 30);
+});
+
 test('at most a quarter of the frames of the last 20 seconds are chosen', () => {
   const choose = createChooser(3);
   assert.equal(choose(12), false);

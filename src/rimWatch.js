@@ -79,29 +79,60 @@ export function shrink(rgba) {
 
 const pixelDiff = (a, i, b, j) => Math.max(Math.abs(a[i] - b[j]), Math.abs(a[i + 1] - b[j + 1]), Math.abs(a[i + 2] - b[j + 2]));
 
+// ---------- カメラの小さな揺れを合わせる ----------
+const NET = { x0: Math.round(CX - 0.32 * PX), x1: Math.round(CX + 0.32 * PX), y0: Math.round(CY + 0.05 * PX), y1: Math.round(CY + 0.62 * PX) };
+const SHIFT = 4; // カメラの小さな揺れは、この画素数までずらして合わせる
+
+// 比べる画素（ネットとその下は、揺れや落ちたボールで変わるので使わない）
+const FIXED = [];
+for (let y = 6; y < N - 6; y += 2) for (let x = 6; x < N - 6; x += 2) if (y < NET.y0 - 4 || x < NET.x0 - 12 || x >= NET.x1 + 12) FIXED.push((y * N + x) * 3);
+const SHIFTS = [];
+for (let dy = -SHIFT; dy <= SHIFT; dy++) for (let dx = -SHIFT; dx <= SHIFT; dx++) SHIFTS.push({ dx, dy });
+SHIFTS.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
+
+const level = (p) => FIXED.reduce((sum, i) => sum + p[i] + p[i + 1] + p[i + 2], 0) / (3 * FIXED.length);
+
+// b を何画素ずらすと a に重なるか（→ 並びの中での、ずれの数）
+function bestShift(a, b) {
+  const light = level(a) - level(b); // 全体の明るさの違いは、ずれとみない
+  let best = 0, least = Infinity;
+  for (const { dx, dy } of SHIFTS) {
+    const move = (dy * N + dx) * 3;
+    let sum = 0;
+    for (let k = 0; k < FIXED.length && sum < least; k++) {
+      const i = FIXED[k], j = i - move;
+      sum += Math.min(120, Math.abs(a[i] - b[j] - light) + Math.abs(a[i + 1] - b[j + 1] - light) + Math.abs(a[i + 2] - b[j + 2] - light));
+    }
+    if (sum < least) { least = sum; best = move; }
+  }
+  return best;
+}
+
+// ---------- 動き ----------
 // このコマにだけ現れた、ボールくらいの大きさの変化の強さ。前のコマと後のコマの両方と違う所だけを見る。
-// 明るさやカメラの揺れのように、まわり全体が変わった分は引く
+// 明るさのように、まわり全体が変わった分は引く
 const BALL_PX = Math.round(0.2 * PX) / 2, AROUND_PX = Math.round(0.6 * PX) / 2;
 export function motion(prev, cur, next) {
-  const others = [prev, next].filter(Boolean);
+  const others = [prev, next].filter(Boolean).map((o) => ({ o, move: bestShift(cur, o) }));
   if (!others.length) return 0;
-  const sum = new Int32Array((N + 1) * (N + 1)); // 左上からの合計（四角の中の平均をすぐに出すため）
-  for (let y = 0; y < N; y++) {
-    let row = 0;
-    for (let x = 0; x < N; x++) {
+  const from = SHIFT, to = N - SHIFT; // 端は、ずらすと相手の絵の外に出るので見ない
+  const row = N + 1, sum = new Int32Array(row * row); // 左上からの合計（四角の中の平均をすぐに出すため）
+  for (let y = from; y < to; y++) {
+    let line = 0;
+    for (let x = from; x < to; x++) {
       const i = (y * N + x) * 3;
       let least = 255;
-      for (const o of others) least = Math.min(least, pixelDiff(cur, i, o, i));
-      row += least;
-      sum[(y + 1) * (N + 1) + x + 1] = sum[y * (N + 1) + x + 1] + row;
+      for (const { o, move } of others) least = Math.min(least, pixelDiff(cur, i, o, i - move));
+      line += least;
+      sum[(y + 1) * row + x + 1] = sum[y * row + x + 1] + line;
     }
   }
   const mean = (x, y, half) => {
-    const x0 = Math.max(0, x - half), x1 = Math.min(N, x + half), y0 = Math.max(0, y - half) * (N + 1), y1 = Math.min(N, y + half) * (N + 1);
-    return (sum[y1 + x1] - sum[y0 + x1] - sum[y1 + x0] + sum[y0 + x0]) / ((x1 - x0) * ((y1 - y0) / (N + 1)));
+    const x0 = Math.max(from, x - half), x1 = Math.min(to, x + half), y0 = Math.max(from, y - half), y1 = Math.min(to, y + half);
+    return (sum[y1 * row + x1] - sum[y0 * row + x1] - sum[y1 * row + x0] + sum[y0 * row + x0]) / ((x1 - x0) * (y1 - y0));
   };
   let top = 0;
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) top = Math.max(top, mean(x, y, BALL_PX) - mean(x, y, AROUND_PX));
+  for (let y = from; y < to; y++) for (let x = from; x < to; x++) top = Math.max(top, mean(x, y, BALL_PX) - mean(x, y, AROUND_PX));
   return top;
 }
 
@@ -118,32 +149,8 @@ export function createChooser(fps) {
 }
 
 // ---------- ネットの揺れ ----------
-const NET = { x0: Math.round(CX - 0.32 * PX), x1: Math.round(CX + 0.32 * PX), y0: Math.round(CY + 0.05 * PX), y1: Math.round(CY + 0.62 * PX) };
 const NET_DIFF = 28; // 画素の色がこれより違えば「変わった」
 const BALL_R = 0.2 * PX, MIN_BALL = 0.25;
-const SHIFT = 4; // カメラの小さな揺れは、この画素数までずらして合わせる
-
-// 絵を合わせるときに比べる画素（ネットとその下は、揺れや落ちたボールで変わるので使わない）
-const FIXED = [];
-for (let y = 6; y < N - 6; y += 2) for (let x = 6; x < N - 6; x += 2) if (y < NET.y0 - 4 || x < NET.x0 - 12 || x >= NET.x1 + 12) FIXED.push((y * N + x) * 3);
-const SHIFTS = [];
-for (let dy = -SHIFT; dy <= SHIFT; dy++) for (let dx = -SHIFT; dx <= SHIFT; dx++) SHIFTS.push({ dx, dy });
-SHIFTS.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
-
-// b を何画素ずらすと a に重なるか（→ 並びの中での、ずれの数）
-function bestShift(a, b) {
-  let best = 0, least = Infinity;
-  for (const { dx, dy } of SHIFTS) {
-    const move = (dy * N + dx) * 3;
-    let sum = 0;
-    for (let k = 0; k < FIXED.length && sum < least; k++) {
-      const i = FIXED[k], j = i - move;
-      sum += Math.min(120, Math.abs(a[i] - b[j]) + Math.abs(a[i + 1] - b[j + 1]) + Math.abs(a[i + 2] - b[j + 2]));
-    }
-    if (sum < least) { least = sum; best = move; }
-  }
-  return best;
-}
 
 // ネットの場所のうち、1秒前（before）とも1秒後（after）とも変わった所の割合（0〜1）
 // balls：そのあたりに見えたボール [x, y, 自信]（リングからの m）。ボールの写った所は除く
