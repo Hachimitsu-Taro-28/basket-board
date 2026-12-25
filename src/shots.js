@@ -201,15 +201,17 @@ function onPath(balls, at) {
   return fit || (elsewhere ? -0.3 * elsewhere : -0.05);
 }
 
-// 入ったか：届いたころにネットが揺れたか、ネットの所にボールが見えたか
+// 入ったか：届いたころにネットが揺れたか。揺れが小さいときは、ネットの所にボールが見えたかも合わせて決める
+// ボールが見えただけでは決めない（ネットの手前や奥を通り過ぎただけのことがある）
 function wentIn({ frames, fps, balls, rim, cam }, hit) {
   const at = Math.round(hit * fps), third = Math.round(fps / 3);
-  let sway = 0;
+  let sway = 0, seen = false;
   for (let i = Math.max(0, at - third); i <= Math.min(frames.length - 1, at + 4 * third); i++) {
-    if (balls[i].some((b) => b.s >= BALL_IN_NET && inNet((b.x - rim.x) / cam.m, (b.y - rim.y) / cam.m))) return true;
     sway = Math.max(sway, frames[i].net || 0);
+    seen ||= balls[i].some((b) => b.s >= BALL_IN_NET && inNet((b.x - rim.x) / cam.m, (b.y - rim.y) / cam.m));
   }
-  return sway >= NET_MADE ? true : sway < NET_MISS ? false : null;
+  if (sway >= NET_MADE || (seen && sway >= NET_MISS)) return true;
+  return seen || sway >= NET_MISS ? null : false;
 }
 
 // ================= 直した記録と合わせる =================

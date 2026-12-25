@@ -142,7 +142,7 @@ test('the net, now and then taken for a ball, is no shot', () => {
   assert.equal(play({ people: FIVE, balls: [net(0.5)] }).length, 3); // はっきり見えたら、ボール
 });
 
-test('made or missed: by the net, by the ball in the net, or unknown', () => {
+test('made or missed: by the net, by the net together with the ball in it, or unknown', () => {
   const at = (frame, ball = {}) => play({ people: FIVE, frame, balls: [thrown([4, 6], 3.1, 1.1, ball)] })[0].made; // 届くのは4.2秒（12.6枚目）
   assert.equal(at({}), false);
   assert.equal(at({ 14: { net: 0.3 } }), true);
@@ -151,11 +151,16 @@ test('made or missed: by the net, by the ball in the net, or unknown', () => {
   assert.equal(at({ 14: { net: 0.06, rb: [[7.5, 1.575, 2.7, 0.4]] } }), true);
   assert.equal(at({ 14: { rb: [[7.5, 1.575, 2.7, 0.3]] } }), false); // はっきり見えないものは数えない
   assert.equal(at({ 5: { net: 0.4 }, 22: { net: 0.4 } }), false); // 前後のほかの時間の揺れは関係ない
-  assert.equal(at({}, { through: true }), true);
+});
+
+// ネットの手前や奥を通り過ぎただけのボールも、動画ではネットの所に見える
+test('a ball seen at a net that does not move is left unknown', () => {
+  const [s] = play({ people: FIVE, balls: [thrown([4, 6], 3.1, 1.1, { through: true })] });
+  assert.deepEqual([s.who, s.made], ['A', null]);
 });
 
 test('a camera that moves does not change the result', () => {
-  const [s, more] = play({ people: FIVE, balls: [thrown([4, 6], 3.1, 1.1, { through: true })], shift: (i) => (i > 10 ? [25, -12] : [0, 0]) });
+  const [s, more] = play({ people: FIVE, frame: { 14: { net: 0.06 } }, balls: [thrown([4, 6], 3.1, 1.1, { through: true })], shift: (i) => (i > 10 ? [25, -12] : [0, 0]) });
   assert.deepEqual([s.who, s.made, more], ['A', true, undefined]);
 });
 
