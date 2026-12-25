@@ -1,7 +1,7 @@
 // 場面の分析の計算部分のテスト（npm test で実行）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeScene, collectTracks, computeStats, heatGrid } from '../src/sceneStats.js';
+import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid } from '../src/sceneStats.js';
 
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠ ${b}`);
 const track = (chain, team, label, pts) => ({ chain, team, label, samples: pts.map(([t, x, y]) => ({ t, x, y })) });
@@ -98,4 +98,11 @@ test('computeStats ignores impossible jumps (tracking glitches)', () => {
   close(rows[0].distance, 2);
   close(rows[0].maxSpeed, 7.2);
   close(rows[0].avgSpeed, 7.2);
+});
+
+test('initialScene at the start of the video', () => {
+  assert.deepEqual(initialScene(0, 20, 5), { t0: 0, t1: 5 });
+  assert.deepEqual(initialScene(2, 20, 5), { t0: 0, t1: 5 });
+  assert.deepEqual(initialScene(12, 20, 5), { t0: 7, t1: 12 });
+  assert.deepEqual(initialScene(0, 3, 5), { t0: 0, t1: 3 });
 });

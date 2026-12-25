@@ -6,6 +6,7 @@ import { setupCalibration } from './calibration.js';
 import { setupAnalysis } from './analysisView.js';
 import { setupSaveLoad } from './saveLoad.js';
 import { setupSceneView } from './sceneView.js';
+import { setupScreens, setupMenu } from './screens.js';
 
 const $ = (id) => document.getElementById(id);
 const main = $('main');
@@ -42,14 +43,11 @@ const calibration = setupCalibration({
     deleteBtn: $('calib-delete'),
     resetBtn: $('calib-reset'),
     doneBtn: $('calib-done'),
-    openBtn: $('calib-open'),
     linesBtn: $('calib-lines'),
   },
 });
 
 $('calib-open').addEventListener('click', () => {
-  if (calibration.active) { calibration.close(); return; }
-  setMode('both'); // 位置合わせは動画と作戦盤の両方を使う
   calibration.open();
 });
 
@@ -67,25 +65,30 @@ const sceneView = setupSceneView({
   video: $('video'),
   board: svg,
   seekRange: $('seek-range'),
-  main,
   analysis,
   ui: {
-    openBtn: $('scene-open'),
-    panel: $('scene-panel'),
     range: $('scene-range'),
     startBtn: $('scene-start'),
     endBtn: $('scene-end'),
     loopBtn: $('scene-loop'),
     draw: $('scene-draw'),
     table: $('scene-table'),
+    totals: $('scene-totals'),
     saveBtn: $('scene-save'),
     list: $('scene-list'),
+    listBtn: $('scene-list-open'),
   },
   onChange: changed, // 残した場面が変わったら自動保存
+  onListChange: () => sceneMenu.close(), // 残した場面を開いたら一覧を閉じる
 });
+const sceneMenu = setupMenu($('scene-list-open'), $('scene-list'));
+analysis.onPick((id) => sceneView.toggleSelect(id));
 analysis.onChange(() => sceneView.refresh());
-// 場面の分析は作戦盤を使うので、「動画だけ」のときは並べる表示にする
-$('scene-open').addEventListener('click', () => { if (main.classList.contains('mode-video')) setMode('both'); });
+
+// ---------- 画面の切り替え（準備・手直し・分析） ----------
+const screens = setupScreens({ main, calibration, analysis, sceneView });
+calibration.onChange(() => screens.refresh());
+analysis.onChange(() => screens.refresh());
 
 // ---------- 保存と読み込み（段階⑤） ----------
 saveLoad = setupSaveLoad({
@@ -95,6 +98,7 @@ saveLoad = setupSaveLoad({
   analysis,
   markers,
   scenes: { get: () => sceneView.scenes, set: (list) => sceneView.setScenes(list) },
+  onApplied: () => screens.afterLoad(),
 });
 calibration.onChange(changed);
 analysis.onChange(changed); // 解析の始まりと終わりも知らせてくる（解析中は保存ボタンを使えなくする）
@@ -111,26 +115,13 @@ setupPlayer({
     analysis.clear();
     sceneView.reset();
     calibration.setVideoSize(w, h);
+    screens.setVideo(info.name || '動画');
     saveLoad.videoLoaded({ ...info, width: w, height: h });
   },
-  onError: () => { analysis.clear(); calibration.clearVideo(); saveLoad.videoCleared(); },
-});
-
-// ---------- 表示の切り替え（並べる／動画だけ／作戦盤だけ） ----------
-const modeButtons = document.querySelectorAll('#view-mode button');
-function setMode(mode) {
-  main.classList.remove('mode-both', 'mode-video', 'mode-court');
-  main.classList.add(`mode-${mode}`);
-  modeButtons.forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
-}
-modeButtons.forEach((btn) => {
-  btn.addEventListener('click', () => {
-    if (calibration.active && btn.dataset.mode !== 'both') return; // 位置合わせ中は並べたまま
-    setMode(btn.dataset.mode);
-  });
+  onError: () => { analysis.clear(); calibration.clearVideo(); screens.setVideo(null); saveLoad.videoCleared(); },
 });
 
 // 開発中だけ、動作確認のために中身を見られるようにする（公開版には入らない）
-if (import.meta.env.DEV) window.__app = { analysis, calibration, markers, sceneView };
+if (import.meta.env.DEV) window.__app = { analysis, calibration, markers, sceneView, screens };
 
 // 2本指での拡大縮小は、画面のどこでもできるようにしている（指の操作は touch.js で見分ける）

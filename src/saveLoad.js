@@ -1,11 +1,12 @@
-// 段階⑤：「💾 保存」「📂 開く」ボタンと、作業中の自動の一時保存
+// 段階⑤：「保存」「開く」ボタンと、作業中の自動の一時保存
 import { buildSave, parseSave, videoMatches, videoKey, saveFileName, fmtDuration } from './saveFile.js';
 import { getAutosave, putAutosave } from './autosave.js';
 
 const AUTOSAVE_DELAY = 3000; // 最後に変更してから、この時間（ミリ秒）たったら自動保存する
 
 // scenes：名前を付けた場面の出し入れ { get: () => [...], set: (list) => {} }
-export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, markers, scenes }) {
+// onApplied：保存ファイルや「前回の続き」を当てはめ終わったときに呼ぶ
+export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, markers, scenes, onApplied }) {
   let video = null; // いま開いている動画 { name, size, duration, width, height }
   let pending = null; // 動画を開く前に選ばれた保存ファイル（次に開いた動画に当てはめる）
   let applying = false; // 保存ファイルを当てはめている途中（途中の状態を自動保存しない）
@@ -45,13 +46,14 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
       applying = false;
     }
     changed(); // 当てはめ終わった状態を、自動保存にも残す
+    onApplied && onApplied();
   }
 
   const confirmOtherVideo = (data) => confirm(
     `保存したときの動画（${data.video.name}、長さ ${fmtDuration(data.video.duration)}）と違う動画が開いています。それでも当てはめますか？`,
   );
 
-  // ---------- 💾 保存 ----------
+  // ---------- 保存 ----------
   saveBtn.addEventListener('click', async () => {
     if (!video || analysis.busy) return;
     const file = new File([JSON.stringify(current())], saveFileName(video.name || '動画', new Date()), { type: 'application/json' });
@@ -78,7 +80,7 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  // ---------- 📂 開く ----------
+  // ---------- 開く ----------
   openInput.addEventListener('change', async () => {
     const file = openInput.files && openInput.files[0];
     openInput.value = ''; // 同じファイルをもう一度選べるように
@@ -91,7 +93,7 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
       if (videoMatches(r.data.video, video) || confirmOtherVideo(r.data)) apply(r.data);
     } else {
       pending = r.data;
-      alert(`この保存ファイルの動画「${r.data.video.name}」（長さ ${fmtDuration(r.data.video.duration)}）を「🎬 動画を選ぶ」から開いてください。`);
+      alert(`この保存ファイルの動画「${r.data.video.name}」（長さ ${fmtDuration(r.data.video.duration)}）を「準備」の「1 動画」から開いてください。`);
     }
   });
 

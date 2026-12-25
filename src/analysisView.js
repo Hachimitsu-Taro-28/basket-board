@@ -33,11 +33,13 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   const dialog = $('analyze-dialog');
   const openBtn = $('analyze-open');
   const teamBtn = $('team-open');
-  const showBtn = $('show-analysis');
   const boxesBtn = $('boxes-toggle');
   const quality = setupSeg($('an-quality'), 'fast');
   const fps = setupSeg($('an-fps'), '3', () => updateEstimate());
 
+  let onPick = null; // 分析で選手をタップしたとき
+  let onTeamsDone = null; // チーム色の登録が済んだとき
+  const notify = () => listeners.forEach((f) => f());
   const listeners = []; // 解析結果・チーム色・手直しが変わったときに知らせる先（自動保存用）
   const state = {
     result: null,
@@ -47,7 +49,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     tracking: null,
     selected: null, // 選んでいるチェーン
     picking: false, // チーム色の登録中
-    show: true,
+    show: true, // 作戦盤に解析結果を出すか（準備で手動マーカーを使うときは出さない）
+    mode: 'view', // 選手をタップしたとき：fix＝修正メニュー、scene＝その選手を強く出す、view＝何もしない
+    highlight: null, // 分析で強く出している選手 "a3" など
     boxes: true,
     running: false,
     stop: false,
@@ -181,19 +185,28 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     pick.set(state.teams.a.length === 0 ? 'a' : state.teams.b.length === 0 ? 'b' : 'ref');
     renderTeamBar();
     update();
+    notify();
   }
   function stopPicking() {
+    const was = state.picking;
     state.picking = false;
     main.classList.remove('team-picking');
     teamBar.hidden = true;
     update();
+    if (was) notify();
+  }
+  const teamsReady = () => state.teams.a.length > 0 && state.teams.b.length > 0;
+  // 登録を終える。まだ足りないときは確かめ、やめたら false
+  function finishPicking() {
+    if (!state.picking) return true;
+    if (!teamsReady() && !confirm('赤と青の両方を登録しないと、チーム分けはされません。閉じますか？')) return false;
+    stopPicking();
+    return true;
   }
 
   teamBtn.addEventListener('click', () => (state.picking ? stopPicking() : startPicking()));
   $('team-done').addEventListener('click', () => {
-    if ((state.teams.a.length === 0 || state.teams.b.length === 0)
-      && !confirm('赤と青の両方を登録しないと、チーム分けはされません。閉じますか？')) return;
-    stopPicking();
+    if (finishPicking() && teamsReady() && onTeamsDone) onTeamsDone();
   });
   $('team-reset').addEventListener('click', () => {
     if (!confirm('登録した色をすべて消しますか？')) return;
@@ -250,18 +263,13 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   }
 
   // ================= 表示 =================
-  showBtn.addEventListener('click', () => { state.show = !state.show; update(); });
   boxesBtn.addEventListener('click', () => { state.boxes = !state.boxes; update(); });
 
   function update() {
     const has = !!state.result;
     if (!has || !state.show || state.picking) state.selected = null; // 修正メニューを閉じる
-    showBtn.hidden = teamBtn.hidden = boxesBtn.hidden = !has;
-    showBtn.classList.toggle('on', state.show);
-    boxesBtn.classList.toggle('on', state.boxes);
-    teamBtn.classList.toggle('on', state.picking);
+    boxesBtn.textContent = state.boxes ? '検出枠：表示中' : '検出枠：なし';
     main.classList.toggle('show-analysis', has && state.show);
-    openBtn.disabled = !calibration.ready;
     renderTools();
     state.lastT = -1;
     render();
@@ -277,7 +285,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       // 無効（審判・観客など）とチーム不明の人は作戦盤に出さない（動画の枠をタップすれば割り振れる）
       if (p.team === 'ref' || p.team === 'none') continue;
       const g = el('g', {
-        class: `track-marker team-${p.team}${p.chain === state.selected ? ' selected' : ''}`,
+        class: `track-marker team-${p.team}${p.chain === state.selected || p.team + p.label === state.highlight ? ' selected' : ''}`,
         transform: `translate(${p.x} ${p.y})`,
       });
       g.chain = p.chain;
@@ -299,7 +307,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
         if (chain && !state.tracking.visible(chain)) chain = null;
         const team = chain ? chain.team : 'none';
         const [x0, y0, x1, y1] = box;
-        const sel = chain && chain === state.selected;
+        const sel = chain && (chain === state.selected || team + chain.label === state.highlight);
         boxLayer.append(el('rect', {
           x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: 'none', rx: 3 * u,
           stroke: sel ? '#ffd400' : TEAM_STROKE[team], 'stroke-width': (sel ? 4 : 2) * u,
@@ -383,7 +391,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     $('fix-title').textContent = isPlayer ? `${TEAM_NAME[c.team]} ${c.label} を直す`
       : c.team === 'ref' ? 'この人を直す（いまは無効）' : 'この人を直す（チーム不明）';
     $('fix-ref').classList.toggle('on', c.team === 'ref');
-    $('fix-ref').textContent = c.team === 'ref' ? '🚫 無効 ✓' : '🚫 無効にする';
+    $('fix-ref').textContent = c.team === 'ref' ? '無効 ✓' : '無効にする';
     $('fix-a').classList.toggle('on', c.team === 'a');
     $('fix-b').classList.toggle('on', c.team === 'b');
     $('fix-a').textContent = c.team === 'a' ? '赤チーム ✓' : '赤チーム';
@@ -437,10 +445,22 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     recompute();
   });
 
+  // 分析：作戦盤のマーカーの近くをタップしたら、その選手を強く出す（直す操作はしない）
+  onTap(board, (e) => {
+    const p = toCourt(e);
+    let best = null, bestDist = 0.9; // m
+    for (const q of state.tracking.positionsAt(video.currentTime)) {
+      if (q.team !== 'a' && q.team !== 'b') continue;
+      const dist = Math.hypot(q.x - p.x, q.y - p.y);
+      if (dist < bestDist) { best = q; bestDist = dist; }
+    }
+    if (best && onPick) onPick(best.team + best.label);
+  }, () => state.mode === 'scene' && !!state.tracking && state.show);
+
   // 動画の上の選手をタップしても選べるようにする
   onTap(overlay, (e) => {
     if (performance.now() - lastOpen < 400) return; // 続けてのタップで2回反応しないように
-    video.pause();
+    if (state.mode === 'fix') video.pause();
     const m = overlay.getScreenCTM();
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
     // 指は太いので、枠（と上の番号・文字）から少し外れていても、いちばん近い人を選ぶ
@@ -458,16 +478,20 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       const score = gap * 10 + center; // 枠の中を優先し、その中では中心が近い人
       if (score < bestScore) { best = chain; bestScore = score; }
     });
+    if (state.mode === 'scene') {
+      if (best && (best.team === 'a' || best.team === 'b') && onPick) onPick(best.team + best.label);
+      return;
+    }
     if (best) openMenu(best, e.clientX, e.clientY);
     else if (state.selected) closeMenu();
-  }, () => !state.picking && !calibration.active && !!state.tracking && state.show);
+  }, () => state.mode !== 'view' && !state.picking && !calibration.active && !!state.tracking && state.show);
 
   // ---------- マーカーをタップ（選ぶ）・ドラッグ（位置を直す） ----------
   const toCourt = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform(board.getScreenCTM().inverse());
 
   boardLayer.addEventListener('pointerdown', (e) => {
     const g = e.target.closest('.track-marker');
-    if (!g || drag || multiTouch()) return;
+    if (!g || drag || multiTouch() || state.mode !== 'fix') return;
     e.preventDefault();
     e.stopPropagation();
     video.pause();
@@ -535,6 +559,17 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     get teams() { return state.teams; },
     get edits() { return state.edits; },
     get busy() { return state.running; }, // 解析の途中
+    get picking() { return state.picking; }, // チーム色の登録の途中
+    get teamsReady() { return teamsReady(); },
+    finishPicking,
+    onTeamsDone: (f) => { onTeamsDone = f; },
+    onPick: (f) => { onPick = f; },
+    setMode(mode) {
+      state.mode = mode;
+      if (mode !== 'fix' && state.selected) closeMenu();
+    },
+    setShow(on) { if (state.show !== on) { state.show = on; update(); } },
+    setHighlight(id) { if (state.highlight !== id) { state.highlight = id; state.lastT = -1; render(); } },
     onChange: (f) => listeners.push(f),
     // 解析結果をそのまま読み込む（段階⑤の「読み込み」と動作確認で使う）
     setResult(result, { teams, edits } = {}) {

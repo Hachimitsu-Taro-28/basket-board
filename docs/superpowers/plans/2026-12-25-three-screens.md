@@ -33,10 +33,10 @@
 **Produces:**
 - `canOpen(screen, { analyzed }): boolean`
 - `screenAfterLoad({ analyzed, teamsReady }): 'prep' | 'scene'`
-- `stepStates({ video, calibrated, analyzed, teamsReady }): ('done' | 'now' | 'ready' | 'off')[]` for 動画・位置合わせ・AI解析・チーム色
+- `stepStates({ video, calibrated, analyzed, teamsReady }): ('done' | 'now' | 'off')[]` for 動画・位置合わせ・AI解析・チーム色
 - `initialScene(now, duration, len): { t0, t1 }` in `sceneStats.js`
 
-- [ ] Write failing tests, run `node --test tests/*.test.js`, implement, rerun, commit.
+- [x] Write failing tests, run `node --test tests/*.test.js`, implement, rerun, commit.
 
 ### Task 2: Screens
 
@@ -48,9 +48,9 @@
 - `saveLoad`: option `onApplied()`
 - `setupScreens({...}) → { refresh(), show(screen), afterLoad(), setVideo(name|null) }`
 
-- [ ] Implement, run tests and `npm run build`, commit.
+- [x] Implement, run tests and `npm run build`, commit.
 
 ### Task 3: Browser check
 
-- [ ] Drive the dev server with a generated video and a synthetic save file: every spec rule under 切り替わりの決まり, every Review Focus line, screenshots at 1180×745, 820×1105 and 1080×735.
-- [ ] Fix what fails, commit, push to `main-t2pekz`.
+- [x] Drive the dev server with a generated video and a synthetic save file: every spec rule under 切り替わりの決まり, every Review Focus line, screenshots at 1180×745, 820×1105 and 1080×735.
+- [x] Fix what fails, commit, push to `main-t2pekz`.

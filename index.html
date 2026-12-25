@@ -6,31 +6,54 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <title>バスケ作戦盤</title>
 </head>
-<body>
-  <!-- 上のボタン列 -->
+<body data-screen="prep">
+  <!-- 上の欄：動画の名前、画面の切り替え、表示・開く・保存 -->
   <header class="toolbar">
-    <label class="btn primary">
-      🎬 動画を選ぶ
-      <input id="file" type="file" accept="video/*" hidden>
-    </label>
-    <div class="seg" id="view-mode">
-      <button data-mode="both" class="on">並べる</button>
-      <button data-mode="video">動画だけ</button>
-      <button data-mode="court">作戦盤だけ</button>
+    <span id="doc-name"></span>
+    <div class="seg" id="screen-tabs">
+      <button data-screen="prep" class="on">準備</button>
+      <button data-screen="fix" disabled>手直し</button>
+      <button data-screen="scene" disabled>分析</button>
     </div>
-    <button id="calib-open" class="btn" disabled>📐 位置合わせ</button>
-    <button id="calib-lines" class="btn on" hidden>▦ コート線</button>
-    <button id="analyze-open" class="btn" disabled>🤖 AI解析</button>
-    <button id="save-btn" class="btn" disabled>💾 保存</button>
-    <label class="btn">
-      📂 開く
-      <input id="open-file" type="file" accept=".json,application/json" hidden>
-    </label>
-    <button id="team-open" class="btn" hidden>🎽 チーム色</button>
-    <button id="show-analysis" class="btn" hidden>👁 解析結果</button>
-    <button id="boxes-toggle" class="btn" hidden>□ 検出枠</button>
-    <button id="scene-open" class="btn" hidden>📊 場面の分析</button>
+    <div class="toolbar-end">
+      <div class="menu-wrap">
+        <button id="display-open" class="btn">表示 ▾</button>
+        <div id="display-menu" class="menu" hidden>
+          <div class="seg" id="view-mode">
+            <button data-mode="both" class="on">並べる</button>
+            <button data-mode="video">動画だけ</button>
+            <button data-mode="court">作戦盤だけ</button>
+          </div>
+          <button id="calib-lines" class="btn" hidden></button>
+        </div>
+      </div>
+      <label class="btn">
+        開く
+        <input id="open-file" type="file" accept=".json,application/json" hidden>
+      </label>
+      <button id="save-btn" class="btn" disabled>保存</button>
+    </div>
   </header>
+
+  <!-- 準備の4つの手順 -->
+  <div id="steps">
+    <div class="step">
+      <div class="step-text"><b>1 動画<span class="step-check" hidden> ✓</span></b><small></small></div>
+      <label class="btn step-act"><span>選ぶ</span><input id="file" type="file" accept="video/*" hidden></label>
+    </div>
+    <div class="step">
+      <div class="step-text"><b>2 位置合わせ<span class="step-check" hidden> ✓</span></b><small></small></div>
+      <button id="calib-open" class="btn step-act"><span>合わせる</span></button>
+    </div>
+    <div class="step">
+      <div class="step-text"><b>3 AI解析<span class="step-check" hidden> ✓</span></b><small></small></div>
+      <button id="analyze-open" class="btn step-act"><span>始める</span></button>
+    </div>
+    <div class="step">
+      <div class="step-text"><b>4 チーム色<span class="step-check" hidden> ✓</span></b><small></small></div>
+      <button id="team-open" class="btn step-act"><span>登録</span></button>
+    </div>
+  </div>
 
   <!-- チーム色の登録中の案内 -->
   <div id="team-bar" class="guide-bar" hidden>
@@ -93,46 +116,50 @@
         <video id="video" playsinline webkit-playsinline preload="auto"></video>
         <svg id="overlay" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"></svg>
         <canvas id="loupe" hidden></canvas>
-        <p id="video-empty" class="empty">「動画を選ぶ」から<br>撮影した動画を開いてください</p>
+        <p id="video-empty" class="empty">「1 動画」の「選ぶ」から<br>撮影した動画を開いてください</p>
+      </div>
+      <!-- 分析：選手ごとの数字 -->
+      <div id="scene-card">
+        <div class="scene-scroll"><table id="scene-table"></table></div>
+        <div class="scene-totals"><span>チーム合計</span><span id="scene-totals"></span></div>
+        <p class="scene-note">相手との距離は、一番近い相手との平均。番号は自動で、入れ替わることがあります。</p>
       </div>
     </section>
 
     <section class="pane court-pane">
+      <!-- 準備：解析のあと、作戦盤に出すものを選ぶ -->
+      <div class="court-tools prep-tools">
+        <div class="seg" id="board-pick" hidden>
+          <button data-v="analysis" class="on">解析結果</button>
+          <button data-v="manual">手動マーカー</button>
+        </div>
+      </div>
+      <!-- 手直し -->
+      <div class="court-tools fix-tools">
+        <span class="tools-hint">直したい選手を、動画か作戦盤でタップ</span>
+        <button id="boxes-toggle" class="btn">検出枠</button>
+        <button id="tr-undo" class="btn" disabled>元に戻す</button>
+      </div>
+      <!-- 分析 -->
+      <div class="court-tools scene-tools">
+        <div class="seg" id="scene-draw">
+          <button data-v="trail">動いた線</button>
+          <button data-v="heat">ヒートマップ</button>
+          <button data-v="none">なし</button>
+        </div>
+        <span id="scene-range"></span>
+        <div class="menu-wrap">
+          <button id="scene-list-open" class="btn"></button>
+          <div id="scene-list" class="menu" hidden></div>
+        </div>
+      </div>
       <svg id="court" viewBox="-0.8 -0.8 16.6 15.6" xmlns="http://www.w3.org/2000/svg"></svg>
       <!-- 手動マーカーの操作 -->
       <div class="court-tools manual-tools">
         <button id="add-a" class="btn team-a">＋ 赤</button>
         <button id="add-b" class="btn team-b">＋ 青</button>
-        <button id="delete" class="btn" disabled>🗑 削除</button>
-        <button id="reset" class="btn">↺ 最初の配置</button>
-      </div>
-      <!-- 解析結果の手直し -->
-      <div class="court-tools track-tools">
-        <span class="track-hint">✏️ 直したい選手を、<b>動画</b>か<b>作戦盤</b>でタップ</span>
-        <button id="tr-undo" class="btn" disabled>↶ 元に戻す</button>
-      </div>
-      <!-- 場面の分析 -->
-      <div id="scene-panel" hidden>
-        <div class="scene-row">
-          <span id="scene-range">場面：―</span>
-          <button id="scene-start" class="btn">ここから</button>
-          <button id="scene-end" class="btn">ここまで</button>
-          <button id="scene-loop" class="btn">▶ くり返し再生</button>
-        </div>
-        <div class="scene-row">
-          <span class="scene-label-text">作戦盤に出すもの：</span>
-          <div class="seg" id="scene-draw">
-            <button data-v="trail">動いた線</button>
-            <button data-v="heat">ヒートマップ</button>
-            <button data-v="none">なし</button>
-          </div>
-        </div>
-        <table id="scene-table"></table>
-        <p class="scene-note">※ 番号は自動で付けたものです。長い場面では入れ替わることがあります。</p>
-        <div class="scene-row">
-          <button id="scene-save" class="btn">この場面に名前を付けて残す</button>
-          <div id="scene-list"></div>
-        </div>
+        <button id="delete" class="btn" disabled>削除</button>
+        <button id="reset" class="btn">最初の配置</button>
       </div>
     </section>
   </main>
@@ -146,7 +173,7 @@
     </div>
     <div class="fix-row">
       <button id="fix-num" class="btn">番号を変える</button>
-      <button id="fix-ref" class="btn fix-ref">🚫 無効にする</button>
+      <button id="fix-ref" class="btn fix-ref">無効にする</button>
     </div>
     <div id="fix-nums" class="fix-nums" hidden></div>
     <p class="fix-note">無効：審判・観客・見間違いなど、作戦盤に出さない人（あとで戻せます）</p>
@@ -161,6 +188,13 @@
       <input id="seek" type="range" min="0" max="0" step="0.01" value="0" disabled>
     </div>
     <span id="time">0:00 / 0:00</span>
+    <!-- 分析：場面を選ぶ -->
+    <div class="scene-buttons">
+      <button id="scene-start" class="btn">ここから</button>
+      <button id="scene-end" class="btn">ここまで</button>
+      <button id="scene-loop" class="btn">くり返し</button>
+      <button id="scene-save" class="btn">残す</button>
+    </div>
   </footer>
 
   <script type="module" src="./src/main.js"></script>

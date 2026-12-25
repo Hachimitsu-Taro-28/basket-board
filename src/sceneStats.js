@@ -15,6 +15,12 @@ export function normalizeScene(t0, t1, duration) {
   return { t0: a, t1: b };
 }
 
+// 最初に選ぶ場面：今の時刻までの len 秒。動画の始めのほうなら、最初の len 秒
+export function initialScene(now, duration, len) {
+  const end = Math.max(now, len);
+  return normalizeScene(end - len, end, duration);
+}
+
 // 場面の間の、解析した各時刻の位置を、選手（チェーン）ごとに集める。赤（a）と青（b）だけ
 export function collectTracks(positionsAt, t0, t1, fps) {
   const byChain = new Map();

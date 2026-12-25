@@ -1,6 +1,6 @@
 // 場面の分析：場面を選んで、その間の選手ごとの数字（表）と、動いた線・ヒートマップ（作戦盤）を出す
 import { el } from './court.js';
-import { normalizeScene, collectTracks, computeStats, heatGrid } from './sceneStats.js';
+import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid } from './sceneStats.js';
 
 const COLOR = { a: '#e23b3b', b: '#2f6fe0' };
 const NAME = { a: '赤', b: '青' };
@@ -12,13 +12,13 @@ const COLUMNS = [
   { key: 'distance', title: '走った距離' },
   { key: 'maxSpeed', title: '最高速度' },
   { key: 'avgSpeed', title: '平均速度' },
-  { key: 'nearestOpp', title: '一番近い相手との距離（平均）' },
+  { key: 'nearestOpp', title: '相手との距離' },
 ];
 
 const fmtT = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
 const who = (team, label) => `${NAME[team]}${label ?? '?'}`;
 
-export function setupSceneView({ video, board, seekRange, main, analysis, ui, onChange }) {
+export function setupSceneView({ video, board, seekRange, analysis, ui, onChange, onListChange }) {
   const st = {
     open: false,
     scene: null, // { t0, t1 }
@@ -74,7 +74,7 @@ export function setupSceneView({ video, board, seekRange, main, analysis, ui, on
 
   function renderRange() {
     const s = st.scene;
-    ui.range.textContent = s ? `場面：${fmtT(s.t0)} 〜 ${fmtT(s.t1)}（${(s.t1 - s.t0).toFixed(1)}秒）` : '場面：―';
+    ui.range.textContent = s ? `${fmtT(s.t0)}〜${fmtT(s.t1)}\n${(s.t1 - s.t0).toFixed(1)}秒間` : '';
     const d = video.duration || 0;
     seekRange.hidden = !(st.open && s && d > 0);
     if (!seekRange.hidden) {
@@ -86,6 +86,8 @@ export function setupSceneView({ video, board, seekRange, main, analysis, ui, on
   function renderTable() {
     const tbl = ui.table;
     tbl.replaceChildren();
+    ui.totals.replaceChildren();
+    analysis.setHighlight(st.open ? st.selected : null);
     const stats = st.stats;
     if (!stats || !stats.rows.length) {
       const tr = document.createElement('tr');
@@ -127,18 +129,25 @@ export function setupSceneView({ video, board, seekRange, main, analysis, ui, on
         r.nearestOpp == null ? '―' : `${r.nearestOpp.toFixed(1)} m`,
       ];
       for (const c of cells) { const td = document.createElement('td'); td.textContent = c; tr.append(td); }
-      tr.addEventListener('click', () => { st.selected = st.selected === id ? null : id; renderTable(); renderBoard(); });
+      tr.addEventListener('click', () => toggleSelect(id));
       tbody.append(tr);
     }
     for (const team of ['a', 'b']) {
       if (!stats.rows.some((r) => r.team === team)) continue;
-      const tr = document.createElement('tr');
-      tr.className = `total team-${team}`;
-      const cells = [`${NAME[team]} 合計`, `${Math.round(stats.totals[team].distance)} m`, '', '', ''];
-      for (const c of cells) { const td = document.createElement('td'); td.textContent = c; tr.append(td); }
-      tbody.append(tr);
+      const b = document.createElement('b');
+      b.className = `team-${team}`;
+      b.textContent = `${NAME[team]} ${Math.round(stats.totals[team].distance)} m`;
+      ui.totals.append(b);
     }
     tbl.append(tbody);
+  }
+
+  // 選手を強く出す（同じ選手をもう一度押すと元に戻す）。この場面の表にいない選手は選べない
+  function toggleSelect(id) {
+    if (!st.open || !st.tracks.some((t) => t.team + t.label === id)) return;
+    st.selected = st.selected === id ? null : id;
+    renderTable();
+    renderBoard();
   }
 
   function renderBoard() {
@@ -191,6 +200,7 @@ export function setupSceneView({ video, board, seekRange, main, analysis, ui, on
 
   function renderList() {
     ui.list.replaceChildren();
+    ui.listBtn.textContent = `残した場面 ${st.scenes.length} ▾`;
     if (!st.scenes.length) {
       const span = document.createElement('span');
       span.className = 'scene-list-empty';
@@ -204,7 +214,7 @@ export function setupSceneView({ video, board, seekRange, main, analysis, ui, on
       const open = document.createElement('button');
       open.className = 'scene-chip-name';
       open.textContent = s.name;
-      open.addEventListener('click', () => { setScene(s.t0, s.t1); video.currentTime = st.scene.t0; });
+      open.addEventListener('click', () => { setScene(s.t0, s.t1); video.currentTime = st.scene.t0; onListChange && onListChange(); });
       const del = document.createElement('button');
       del.className = 'scene-chip-del';
       del.textContent = '×';
@@ -237,19 +247,15 @@ export function setupSceneView({ video, board, seekRange, main, analysis, ui, on
   }
 
   // ---------- ボタン ----------
-  ui.openBtn.addEventListener('click', () => {
-    st.open = !st.open;
-    ui.panel.hidden = !st.open;
-    ui.openBtn.classList.toggle('on', st.open);
-    main.classList.toggle('scene-open', st.open);
-    if (!st.open) setLoop(false);
-    if (st.open && !st.scene) {
-      const now = video.currentTime || 0;
-      st.scene = normalizeScene(now - DEFAULT_LEN, now, video.duration || 0);
-    }
+  // 分析の画面に入った・出たとき
+  function setOpen(on) {
+    if (st.open === on) return;
+    st.open = on;
+    if (!on) setLoop(false);
+    if (on && !st.scene) st.scene = initialScene(video.currentTime || 0, video.duration || 0, DEFAULT_LEN);
     compute();
     renderAll();
-  });
+  }
   // 「ここから」を今の終わりより後で押したら、そこから新しく5秒の場面にする（「ここまで」も同じ考え方）
   ui.startBtn.addEventListener('click', () => {
     const t = video.currentTime;
@@ -269,7 +275,11 @@ export function setupSceneView({ video, board, seekRange, main, analysis, ui, on
     onChange && onChange();
   });
 
+  renderList();
+
   return {
+    setOpen,
+    toggleSelect,
     get scenes() { return st.scenes.map((s) => ({ ...s })); },
     setScenes(list) {
       st.scenes = (list || []).filter((s) => s && isFinite(s.t0) && isFinite(s.t1)).map((s) => ({ name: String(s.name ?? '場面'), t0: s.t0, t1: s.t1 }));
@@ -277,15 +287,13 @@ export function setupSceneView({ video, board, seekRange, main, analysis, ui, on
     },
     // 解析結果やチーム・手直しが変わったとき
     refresh() {
-      ui.openBtn.hidden = !analysis.result;
-      if (!analysis.result && st.open) ui.openBtn.click(); // 解析結果がなくなったら閉じる
       if (!st.open) return;
       compute();
       renderAll();
     },
     // 新しい動画を開いたとき：場面も残した場面も、まっさらにする
     reset() {
-      if (st.open) ui.openBtn.click();
+      setOpen(false);
       st.scene = null;
       st.selected = null;
       st.scenes = [];
@@ -293,7 +301,6 @@ export function setupSceneView({ video, board, seekRange, main, analysis, ui, on
       st.stats = null;
       layer.replaceChildren();
       renderList();
-      ui.openBtn.hidden = true;
     },
   };
 }

@@ -191,9 +191,8 @@ export function setupCalibration({ video, overlay, loupe, board, main, ui }) {
     renderBoard();
     // ドラッグ中に案内文の長さが変わると動画の位置がずれるので、指を離してから書き換える
     if (st.active && !drag) renderBar();
-    ui.openBtn.textContent = st.H ? '📐 位置合わせ ✓' : '📐 位置合わせ';
     ui.linesBtn.hidden = !st.H || st.active;
-    ui.linesBtn.classList.toggle('on', st.showLines);
+    ui.linesBtn.textContent = st.showLines ? 'コート線：表示中' : 'コート線：なし';
     st.listeners.forEach((f) => f());
   }
 
@@ -373,13 +372,11 @@ export function setupCalibration({ video, overlay, loupe, board, main, ui }) {
         main.classList.remove('calibrating');
         ui.bar.hidden = true;
       }
-      ui.openBtn.disabled = false;
       update();
     },
     clearVideo() {
       st.vw = st.vh = 0;
       st.points.clear();
-      ui.openBtn.disabled = true;
       update();
     },
     // 段階③で使う：動画の位置 ⇔ コートの位置
