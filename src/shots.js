@@ -211,3 +211,96 @@ function wentIn({ frames, fps, balls, rim, cam }, hit) {
   }
   return sway >= NET_MADE ? true : sway < NET_MISS ? false : null;
 }
+
+// ================= 直した記録と合わせる =================
+// 直した記録：{ id, t, by, made, sure, hit?, zone?, off? }。直した時に見えていた中身を、丸ごと残す
+//   hit：自動で見つけたものを直したとき（手で足したものには無い）　zone：内外を手で選んだとき　off：シュートではない
+const SAME_SHOT = 0.7; // 秒。これより近い自動の結果は、直した記録と同じシュート
+
+// → 時刻順の一覧 [{ id, t, hit, by, chain, team, label, x, y, zone: 'in' / 'out' / 'ft', made, sure, hand: 直した・足したものか }]
+// 打った人が選手でなくなっていたら（無効・不明・見間違い）、team と label は null
+export function mergeShots(auto, saved, tracking) {
+  // 自動の結果と記録を、時刻の近いものどうしから1対1で組にする。組になった自動の結果は、記録に置きかわる
+  const pairs = auto.flatMap((s) => saved.map((r) => ({ s, r, gap: Math.abs(r.hit === undefined ? r.t - s.t : r.hit - s.hit) })));
+  const replaced = new Set(), used = new Set();
+  for (const { s, r, gap } of pairs.sort((p, q) => p.gap - q.gap)) {
+    if (gap > SAME_SHOT || replaced.has(s) || used.has(r)) continue;
+    replaced.add(s);
+    used.add(r);
+  }
+  return [
+    ...auto.filter((s) => !replaced.has(s)).map((s) => ({ ...s, hand: false })),
+    ...saved.filter((r) => !r.off).map((r) => ({ ...r, hand: true })),
+  ].map((s) => withPlayer(s, tracking)).sort((p, q) => p.t - q.t);
+}
+
+function withPlayer({ id, t, hit, by, zone, made, sure, hand }, tracking) {
+  const chain = tracking.keyToChain.get(by) ?? null;
+  const i = chain ? chain.pts.findIndex((p) => p.key === by) : -1;
+  const isPlayer = !!chain && (chain.team === 'a' || chain.team === 'b') && chain.label != null && tracking.visible(chain);
+  const x = chain ? chain.sx[i] : null, y = chain ? chain.sy[i] : null;
+  const d = chain ? distToRim({ x, y }) : 0;
+  return {
+    id, t, by, chain, x, y, made, hand,
+    hit: Math.max(t, hit ?? t + (shortest(d) + longest(d)) / 2), // 手で足したものは、距離からの目安
+    team: isPlayer ? chain.team : null, label: isPlayer ? chain.label : null,
+    zone: zone ?? (chain ? zoneAt(chain, i) : null),
+    sure: isPlayer && sure,
+  };
+}
+
+// 「？」の付くシュートか（入ったか分からない、または打った人が怪しい）
+export const isUnsure = (shot) => shot.made == null || !shot.sure;
+
+// 一覧の1本 shot を change のとおりに直した、新しい記録の並び
+export function changeShot(saved, shot, change) {
+  const old = saved.find((r) => r.id === shot.id);
+  const { id, t, hit, by, made, sure } = shot;
+  const next = { ...(old ?? { id, t, hit, by, made, sure }), ...change };
+  const rest = saved.filter((r) => r !== old);
+  return next.off && next.hit === undefined ? rest : [...rest, next]; // 手で足したものは、記録ごと消す
+}
+
+// 見つからなかったシュートを足す。t：打った時刻、by：打った人の枠
+export function addShot(saved, { t, by }) {
+  const id = `m${1 + Math.max(0, ...saved.map((r) => (r.id[0] === 'm' ? Number(r.id.slice(1)) : 0)))}`;
+  return { id, saved: [...saved, { id, t, by, made: null, sure: true }] };
+}
+
+// ================= 打った場所と、本数 =================
+const THREE_R = 6.75, THREE_SIDE = 6.6; // 3P線：リングからの距離と、コーナーの直線までの横の距離（m）
+const FT_LINE = { x: RIM.x, y: 5.95 }, FT_NEAR = 0.7; // フリースローを打つ所と、そこからの距離（m）
+const STILL_SEC = 2, STILL_M = 0.35; // フリースローの前は、この時間（秒）、この距離（m）より動いていない
+
+// 選手 chain の i 番目の枠の場所 → 'in'（3P線の内）/ 'out'（外）/ 'ft'（フリースロー）
+export function zoneAt({ pts, sx, sy }, i) {
+  const x = sx[i], y = sy[i];
+  if (Math.hypot(x - FT_LINE.x, y - FT_LINE.y) <= FT_NEAR) {
+    const before = pts.map((p, k) => k).filter((k) => k <= i && pts[i].t - pts[k].t <= STILL_SEC + 0.01);
+    const seen = pts[i].t - pts[before[0]].t;
+    if (seen >= STILL_SEC * 0.75 && before.every((k) => Math.hypot(sx[k] - x, sy[k] - y) <= STILL_M)) return 'ft';
+  }
+  return distToRim({ x, y }) > THREE_R || Math.abs(x - RIM.x) > THREE_SIDE ? 'out' : 'in';
+}
+
+// 選手ごと（チームと番号でまとめる）の、入った本数と打った本数 [入った, 打った]。フリースローは、ほかに混ぜない
+// 入ったか分からないものは数えない。打った人が怪しいものは、いちばんありそうな人に数える
+// → { rows: [{ team, label, made, tries, in, out, ft }], totals: { a: [入った, 打った], b }, hasFt, unsure: 「？」の数 }
+export function shotStats(shots) {
+  const rows = new Map(), totals = { a: [0, 0], b: [0, 0] };
+  for (const { team, label, zone, made } of shots) {
+    if (made == null || !team) continue;
+    const key = team + label;
+    if (!rows.has(key)) rows.set(key, { team, label, made: 0, tries: 0, in: [0, 0], out: [0, 0], ft: [0, 0] });
+    const row = rows.get(key);
+    row[zone][0] += made;
+    row[zone][1]++;
+    if (zone === 'ft') continue;
+    row.made += made;
+    row.tries++;
+    totals[team][0] += made;
+    totals[team][1]++;
+  }
+  const list = [...rows.values()].sort((p, q) => p.team.localeCompare(q.team) || p.label - q.label);
+  return { rows: list, totals, hasFt: list.some((r) => r.ft[1] > 0), unsure: shots.filter(isUnsure).length };
+}
