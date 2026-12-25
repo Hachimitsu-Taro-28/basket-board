@@ -4,6 +4,7 @@
 // 位置合わせを使って計算するので、あとから位置合わせを直しても解析し直さなくてよい。
 
 import { torsoColor, shortsColor, torsoPalette, shortsPalette } from './colors.js';
+import { SMALL, chooseRim, courtCamera, guessRim, shrink, smallArea, watchRim, zoomArea } from './rimWatch.js';
 
 export const COURT_MARGIN = 0.7; // コートの外側この距離（m）までは「コートの中の人」とみなす
 
@@ -44,6 +45,95 @@ function hints(p) {
   return out;
 }
 
+const newCanvas = (w, h, options) => {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c.getContext('2d', options);
+};
+
+// ================= リングのまわり（シュートを見つけるため。バスケ専用AIのときだけ） =================
+const LOOKS = [0.5, 0.1, 0.9, 0.3, 0.7]; // リングを探すのに見る所（動画の長さに対する割合）
+const SEARCH_M = 6; // m。全体の絵でリングが見つからないとき、見当を付けた所のまわりをこの大きさで拡大して探す
+const RIM_REACH = 2; // m。見当を付けた所から、この距離までに見えたリングを使う
+const SAME_RIM = 0.5, ENOUGH = 3; // この距離（m）の中に、この回数見つかれば、そこに決める
+const RIM_MOVED = 0.1; // m。リングがこれより動いて見えたら、カメラが動いたとみて付いていく
+const BALL_SIZE = [0.12, 0.5]; // m。拡大した絵で、ボールとみなす大きさ
+const LOOK_PX = 640; // AIに見せる絵の大きさ
+
+// 動画の四角い範囲を、canvas いっぱいに描く（動画の外にはみ出した所は空けておく）
+function drawSquare(ctx, v, { x, y, size }) {
+  const n = ctx.canvas.width, k = n / size;
+  const x0 = Math.round(Math.max(0, x)), y0 = Math.round(Math.max(0, y));
+  const w = Math.round(Math.min(v.videoWidth, x + size)) - x0, h = Math.round(Math.min(v.videoHeight, y + size)) - y0;
+  ctx.clearRect(0, 0, n, n);
+  if (w > 0 && h > 0) ctx.drawImage(v, x0, y0, w, h, (x0 - x) * k, (y0 - y) * k, w * k, h * k);
+}
+
+// drawSquare で描いた範囲 area をAIに見せる。見つかったものの場所と大きさは、動画のpxに直す
+async function detectSquare(detector, ctx, area) {
+  const { balls, rims } = await detector.detect(ctx.canvas, LOOK_PX, LOOK_PX);
+  const k = area.size / LOOK_PX;
+  const inVideo = (list) => list.map((q) => ({ ...q, x: area.x + q.x * k, y: area.y + q.y * k, w: q.w * k }));
+  return { balls: inVideo(balls), rims: inVideo(rims) };
+}
+
+// リングを探す。detectAll() は、いまの時刻のコートの範囲をAIに見せて { people, rims }（動画のpx）を返す
+// → { x, y, m: リングの所での1mの長さ（px） }。見つからなければ null
+async function findRim({ v, detector, calibration, detectAll, shouldStop }) {
+  const median = (list) => list.sort((a, b) => a - b)[list.length >> 1];
+  const people = [], found = [];
+  const ctx = newCanvas(LOOK_PX, LOOK_PX);
+  let rim = null;
+  for (const at of LOOKS) {
+    if (shouldStop && shouldStop()) return null;
+    await seekTo(v, v.duration * at);
+    const all = await detectAll();
+    people.push(...all.people);
+    const guess = guessRim(people, calibration);
+    if (!guess) continue;
+    let seen = chooseRim(all.rims, guess, RIM_REACH * guess.m);
+    if (!seen) {
+      const area = { x: guess.x - (SEARCH_M / 2) * guess.m, y: guess.y - (SEARCH_M / 2) * guess.m, size: SEARCH_M * guess.m };
+      drawSquare(ctx, v, area);
+      seen = chooseRim((await detectSquare(detector, ctx, area)).rims, guess, RIM_REACH * guess.m);
+    }
+    if (!seen) continue;
+    found.push(seen);
+    rim = { x: median(found.map((r) => r.x)), y: median(found.map((r) => r.y)) };
+    if (found.filter((r) => Math.hypot(r.x - rim.x, r.y - rim.y) < SAME_RIM * guess.m).length >= ENOUGH) break;
+  }
+  const m = rim && courtCamera(calibration, rim)?.m;
+  return m ? { ...rim, m } : null;
+}
+
+// リングのまわりを、解析の間ずっと見張る。add は、AIの結果を入れたコマ frame と、そのコマに見えたリング rims を渡す
+function followRim({ v, detector, fps, start }) {
+  const { m } = start;
+  const small = newCanvas(SMALL, SMALL, { willReadFrequently: true });
+  const zooms = [newCanvas(LOOK_PX, LOOK_PX), newCanvas(LOOK_PX, LOOK_PX)]; // もう一度見せるかは1枚あとに決まるので、2枚を交互に使う
+  const watch = watchRim({ fps });
+  let rim = start, count = 0;
+  return {
+    async add(frame, rims) {
+      const seen = chooseRim(rims, rim, m);
+      if (seen && Math.hypot(seen.x - rim.x, seen.y - rim.y) > RIM_MOVED * m) rim = { x: seen.x, y: seen.y };
+      if (rim !== start) frame.rim = [Math.round(rim.x), Math.round(rim.y)];
+      drawSquare(small, v, smallArea(rim, m));
+      const zoom = zooms[count++ % 2], area = zoomArea(rim, m, v.videoWidth, v.videoHeight);
+      drawSquare(zoom, v, area);
+      await watch.add({
+        frame, rim, m,
+        small: shrink(small.getImageData(0, 0, SMALL, SMALL).data),
+        look: async () => (await detectSquare(detector, zoom, area)).balls
+          .filter((b) => b.w > BALL_SIZE[0] * m && b.w < BALL_SIZE[1] * m)
+          .map((b) => [Math.round(b.x), Math.round(b.y), round2(b.score)]),
+      });
+    },
+    finish: () => watch.finish(),
+  };
+}
+
 // 解析する。onProgress({ done, total, secondsLeft })。shouldStop() が true になったら途中でやめる
 export async function analyzeVideo({ src, detector, calibration, fps = 3, onProgress, shouldStop }) {
   // 表示中の動画とは別に、解析用の動画をこっそり用意する
@@ -63,10 +153,20 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
     const vw = v.videoWidth, vh = v.videoHeight;
     const duration = v.duration;
     const roi = courtRegion(calibration, vw, vh);
-    const canvas = document.createElement('canvas');
-    canvas.width = roi.w;
-    canvas.height = roi.h;
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const ctx = newCanvas(roi.w, roi.h, { willReadFrequently: true });
+    // いまの時刻の、コートの範囲をAIに見せる（見つかった場所は、切り抜いた絵のpx）
+    const detect = () => {
+      ctx.drawImage(v, roi.x, roi.y, roi.w, roi.h, 0, 0, roi.w, roi.h);
+      return detector.detect(ctx.canvas, roi.w, roi.h);
+    };
+    const boxOf = (p) => [p.xmin + roi.x, p.ymin + roi.y, p.xmax + roi.x, p.ymax + roi.y];
+    const rimsOf = (list) => list.map((r) => ({ ...r, x: r.x + roi.x, y: r.y + roi.y }));
+
+    const ring = detector.hoops ? await findRim({
+      v, detector, calibration, shouldStop,
+      detectAll: async () => { const { people, rims } = await detect(); return { people: people.map(boxOf), rims: rimsOf(rims) }; },
+    }) : null;
+    const watch = ring && followRim({ v, detector, fps, start: ring });
 
     const total = Math.floor(duration * fps) + 1;
     const frames = [];
@@ -76,12 +176,11 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
       if (shouldStop && shouldStop()) return null;
       const t = Math.min(i / fps, Math.max(0, duration - 0.05));
       await seekTo(v, t);
-      ctx.drawImage(v, roi.x, roi.y, roi.w, roi.h, 0, 0, roi.w, roi.h);
-      const { people, balls } = await detector.detect(canvas, roi.w, roi.h);
+      const { people, balls, rims } = await detect();
       const frame = {
         t,
         dets: people.map((p) => ({
-          b: [p.xmin + roi.x, p.ymin + roi.y, p.xmax + roi.x, p.ymax + roi.y].map((n) => Math.round(n)),
+          b: boxOf(p).map((n) => Math.round(n)),
           s: round2(p.score),
           c: torsoColor(ctx, p), // 胴体の色（チーム分けに使う）
           c2: shortsColor(ctx, p), // パンツの色（審判との見分けに使う）
@@ -92,12 +191,17 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
       };
       if (balls.length) frame.balls = balls.map((b) => [Math.round(b.x + roi.x), Math.round(b.y + roi.y), round2(b.score)]);
       frames.push(frame);
+      if (watch) await watch.add(frame, rimsOf(rims));
       const elapsed = (performance.now() - started) / 1000;
       onProgress && onProgress({ done: i + 1, total, secondsLeft: (elapsed / (i + 1)) * (total - i - 1) });
     }
 
+    if (watch) await watch.finish();
+
     // hoops：ボールと審判も調べた結果（前の版の結果や「速い」「正確」には無い）
-    return { version: 3, fps, duration, videoW: vw, videoH: vh, roi, ...(detector.hoops ? { hoops: true } : {}), frames };
+    // rim：リングの場所（見つからなければ null。前の版の結果には無い）。コマごとの rim は、カメラが動いてそこからずれたときだけ
+    const extra = detector.hoops ? { hoops: true, rim: ring && [Math.round(ring.x), Math.round(ring.y)] } : {};
+    return { version: 3, fps, duration, videoW: vw, videoH: vh, roi, ...extra, frames };
   } finally {
     v.removeAttribute('src');
     v.load();

@@ -14,7 +14,7 @@ const TAP_MOVE_LIMIT = 6;
 const BALL_COLOR = '#ff8c00';
 const BALL_EDIT_REACH = 0.7; // 秒。「ボールを持っている」を直したとき、前後この時間の前の手直しは消す
 const AI_NOTE = {
-  hoops: 'ボールを持つ選手と審判も見分けます。',
+  hoops: 'ボールを持つ選手・審判・シュートも見分けます。',
   fast: '選手だけを見つけます。ボールの記録は出ません。',
   accurate: '選手だけを時間をかけて見つけます。ボールの記録は出ません。',
 };
