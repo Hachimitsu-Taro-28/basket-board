@@ -4,7 +4,7 @@ import { el } from './court.js';
 import { onTap } from './touch.js';
 import { fmtDuration } from './saveFile.js';
 import { labelSpots } from './shotLabels.js';
-import { POINTS, addShot, changeShot, isUnsure, shotStats } from './shots.js';
+import { POINTS, addShot, changeShot, countedIn, isUnsure, shotStats } from './shots.js';
 import { TEAM_NAME, createStatsTable, note, playerName } from './statsTable.js';
 
 const LEAD = 1.5, TAIL = 1.5; // 秒。打つ前と、リングに届いた後の、再生する長さ
@@ -18,16 +18,17 @@ const count = ([made, tries]) => (tries ? `${made} / ${tries}` : '–');
 const rate = ([made, tries]) => (tries ? `${Math.round((made / tries) * 100)}%` : '–');
 const byCount = ([made, tries]) => (tries ? made + tries / 1000 : -1); // 入った数の順。同じなら、打った数の順
 const byRate = ([made, tries]) => (tries ? made / tries + tries / 1e6 : -1);
-const countColumn = (title, pick) => ({ title, text: (r) => count(pick(r)), value: (r) => byCount(pick(r)) });
+// key：表の数字を押したときに、どのシュートを選ぶか（shots.js の countedIn）
+const countColumn = (key, title, pick) => ({ key, title, text: (r) => count(pick(r)), value: (r) => byCount(pick(r)) });
 const columnsFor = (points, hasFt) => [
-  { title: '得点', text: (r) => r.points, value: (r) => r.points },
-  countColumn('シュート', (r) => [r.made, r.tries]),
-  { title: '成功率', text: (r) => rate([r.made, r.tries]), value: (r) => byRate([r.made, r.tries]) },
-  countColumn(`${points.in}P`, (r) => r.in),
-  countColumn(`${points.out}P`, (r) => r.out),
-  ...(hasFt ? [countColumn('FT', (r) => r.ft)] : []), // 1本でもあれば出す
-  { title: 'リバウンド', text: ({ reb: [all, own] }) => [all, note(all ? `（攻${own}）` : '')], value: (r) => r.reb[0] + r.reb[1] / 1000 },
-  { title: 'アシスト', text: (r) => r.ast, value: (r) => r.ast },
+  { key: 'points', title: '得点', text: (r) => r.points, value: (r) => r.points },
+  countColumn('shots', 'シュート', (r) => [r.made, r.tries]),
+  { key: 'rate', title: '成功率', text: (r) => rate([r.made, r.tries]), value: (r) => byRate([r.made, r.tries]) },
+  countColumn('in', `${points.in}P`, (r) => r.in),
+  countColumn('out', `${points.out}P`, (r) => r.out),
+  ...(hasFt ? [countColumn('ft', 'FT', (r) => r.ft)] : []), // 1本でもあれば出す
+  { key: 'reb', title: 'リバウンド', text: ({ reb: [all, own] }) => [all, note(all ? `（攻${own}）` : '')], value: (r) => r.reb[0] + r.reb[1] / 1000 },
+  { key: 'ast', title: 'アシスト', text: (r) => r.ast, value: (r) => r.ast },
 ];
 
 const ASK = {
@@ -61,10 +62,10 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     open: false,
     scene: null, // 選んだ場面 { t0, t1 }
     range: 'all', // 'all'：動画全体　'scene'：選んだ場面
-    player: null, // 表で選んだ選手 "a3" など
+    cell: null, // 表で選んだ所 { id: 選手 "a3" かチーム "a", key: 列（番号を押したときは undefined＝その人のもの全部） }
     id: null, // 開いている1本
     order: [], // 「前へ」「次へ」で見ていく順。開いた時に決め、直しても変えない
-    unsureOnly: false, // 「？」だけを順に見ているか
+    of: '', // 何を順に見ているか（'？'・'リバウンド' など。ぜんぶなら空）
     ask: null, // 人をタップしてもらっている間：'who'（打った人を変える）/ 'add'（シュートを足す）/ 'reb' / 'ast'
     refused: '', // 選べない人をタップしたときの案内
     removed: null, // 「シュートではない」を押した直後：{ name, t, before: 元に戻すための、前の記録 }
@@ -74,13 +75,19 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
 
   const inRange = ({ t }) => st.range === 'all' || (!!st.scene && t >= st.scene.t0 && t <= st.scene.t1);
   const shown = () => analysis.shotList.filter(inRange); // 表と作戦盤に出すもの
-  const focused = () => shown().filter((s) => !st.player || playerOf(s) === st.player); // そのうち、表で選んだ選手のもの
+  const chosen = (s, cell = st.cell) => !cell || countedIn(s, { team: cell.id[0], label: cell.id[1] ? Number(cell.id.slice(1)) : null }, cell.key);
+  const focused = () => shown().filter((s) => chosen(s)); // そのうち、表で選んだもの
   const current = () => analysis.shotList.find((s) => s.id === st.id);
 
   // ---------- 表示 ----------
   const layer = el('g', { class: 'shot-marks' });
   board.insertBefore(layer, board.querySelector('.detections'));
-  const drawTable = createStatsTable(ui.table, (id) => { st.player = st.player === id ? null : id; render(); });
+  const drawTable = createStatsTable(ui.table, (id, key) => {
+    const any = shown().some((s) => chosen(s, { id, key })); // 0や「–」を押したら、番号を押したのと同じにする
+    const cell = { id, key: any ? key : undefined };
+    st.cell = st.cell?.id === cell.id && st.cell.key === cell.key ? null : cell;
+    render();
+  });
 
   function render() {
     const card = st.id !== null || st.ask !== null;
@@ -88,7 +95,8 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     else delete main.dataset.shots;
     ui.sceneRange.hidden = st.open && st.range === 'all';
     const stats = shotStats(shown(), POINTS[analysis.pointRule]);
-    if (!stats.rows.some((r) => r.team + r.label === st.player)) st.player = null; // 選んでいた選手が、表からいなくなった
+    if (st.cell && !stats.rows.some((r) => st.cell.id === r.team || st.cell.id === r.team + r.label)) st.cell = null; // 選んでいた選手が、表からいなくなった
+    if (st.cell?.key && !focused().length) st.cell = { id: st.cell.id }; // 直したら、その数字が0になった
     renderMarks();
     if (!st.open) return;
     renderList(stats);
@@ -114,7 +122,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     marks.sort((p, q) => (p.s.id === st.id) - (q.s.id === st.id)); // 開いている1本は、いちばん上に描く
     const look = (s, cls) => ({
       class: `${cls} team-${s.team ?? 'none'}`,
-      opacity: (st.id !== null ? s.id === st.id : !st.player || playerOf(s) === st.player) ? 1 : FAINT,
+      opacity: (st.id !== null ? s.id === st.id : chosen(s)) ? 1 : FAINT,
     });
     for (const { s, x, y } of marks) {
       const g = el('g', { ...look(s, 'shot-mark'), transform: `translate(${x} ${y})` });
@@ -133,21 +141,26 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
 
   function renderList({ rows, totals, hasFt }) {
     ui.rangeBtns.forEach((b) => b.classList.toggle('on', b.dataset.v === st.range));
-    const list = shown(), { shots, credits, now } = toCheck();
-    ui.check.textContent = shots.length ? `？を確かめる ${shots.length}` : credits.length ? `残りの？ ${credits.length}` : '1本ずつ見る';
+    const list = shown(), { shots, credits, now } = toCheck(), columns = columnsFor(POINTS[analysis.pointRule], hasFt);
+    const { id, key } = st.cell ?? {}, number = key && columnTitle(columns, key);
+    ui.check.textContent = number ? `この${now.length}本を見る` : shots.length ? `？を確かめる ${shots.length}` : credits.length ? `残りの？ ${credits.length}` : '1本ずつ見る';
     ui.check.disabled = !now.length;
 
     drawTable({
-      rows, columns: columnsFor(POINTS[analysis.pointRule], hasFt), selected: st.player, empty: rows.length ? '' : emptyText(list),
+      rows, columns, selected: id, selectedKey: key, empty: rows.length ? '' : emptyText(list),
       totals: ['a', 'b'].filter((team) => rows.some((r) => r.team === team)).map((team) => totals[team]),
     });
-    ui.note.textContent = !list.length ? '見つからなかったシュートは、手で足せます。' : `印をタップすると、打つ少し前から再生します。${
+    ui.note.textContent = !list.length ? '見つからなかったシュートは、手で足せます。' : number
+      ? `${id[1] ? playerName(id[0], id.slice(1)) : TEAM_NAME[id]}の${number}（${now.length}本）を選んでいます。\n${
+        key === 'reb' || key === 'ast' ? '作戦盤の印は、打った場所です。' : 'もう一度押すと、元に戻ります。'}`
+      : `数字か印をタップすると、その場面を見られます。${
       shots.length ? `\n？は自信のない所（シュート${shots.length}、リバウンドなど${credits.length}）` : credits.length ? `\n残りの？は、リバウンドとアシストです（あと${credits.length}本）。` : ''}`;
   }
-  // 「？」の付いたもの。先にシュートを確かめ、それが済んだらリバウンドとアシスト。どちらもなければ、ぜんぶを見ていく（now）
+  const columnTitle = (columns, key) => columns.find((c) => c.key === (key === 'rate' ? 'shots' : key))?.title;
+  // 「？」の付いたもの。先にシュートを確かめ、それが済んだらリバウンドとアシスト。どちらもなければ、ぜんぶを見ていく（now）。表の数字を選んでいれば、そのぜんぶ
   function toCheck() {
     const mine = focused(), shots = mine.filter(isUnsure), credits = mine.filter((s) => s.credit && !s.credit.sure);
-    return { shots, credits, now: [shots, credits, mine].find((q) => q.length) ?? [] };
+    return { shots, credits, now: (st.cell?.key ? [mine] : [shots, credits, mine]).find((q) => q.length) ?? [] };
   }
 
   // 表に1行もないときの理由
@@ -167,7 +180,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     ui.who.textContent = ask === 'add' ? 'シュートを足す' : removed ? removed.name : shooter(s);
     ui.who.className = s?.team ? `team-${s.team}` : '';
     ui.time.textContent = ask === 'add' ? '' : fmtDuration((s ?? removed).t);
-    ui.count.textContent = ask ? ASK_TITLE[ask] ?? '' : `${st.unsureOnly ? '？の ' : ''}${st.order.indexOf(st.id) + 1} / ${st.order.length}本目`;
+    ui.count.textContent = ask ? ASK_TITLE[ask] ?? '' : `${st.of && `${st.of}の `}${st.order.indexOf(st.id) + 1} / ${st.order.length}本目`;
     renderScore(ask || removed ? null : s);
     for (const b of [ui.prev, ui.next, ui.again, ui.close]) b.hidden = !!ask;
     ui.cancel.hidden = !ask;
@@ -216,9 +229,10 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
   }
 
   // ---------- 1本を開く ----------
-  function setOrder(list, unsureOnly) {
+  function setOrder(list, of = '') {
+    const { key } = st.cell ?? {};
     st.order = list.map((s) => s.id);
-    st.unsureOnly = unsureOnly;
+    st.of = key ? columnTitle(columnsFor(POINTS[analysis.pointRule], true), key) : of;
   }
   function openShot(id, from) {
     Object.assign(st, { id, ask: null, refused: '', removed: null });
@@ -269,7 +283,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
   }
   ui.check.addEventListener('click', () => {
     const { shots, credits, now } = toCheck();
-    setOrder(now, shots.length + credits.length > 0);
+    setOrder(now, shots.length + credits.length ? '？' : '');
     openShot(st.order[0]);
   });
   onTap(board, (e) => {
@@ -277,8 +291,8 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     const [best] = onBoard().map((s) => ({ s, far: Math.hypot(place(s).x - p.x, place(s).y - p.y) }))
       .filter((q) => q.far < TAP_REACH).sort((a, b) => a.far - b.far);
     if (!best) return;
-    if (st.player && playerOf(best.s) !== st.player) st.player = null; // 薄くなっている、ほかの選手の印
-    setOrder(focused(), false);
+    if (!chosen(best.s)) st.cell = null; // 薄くなっている印を押した
+    setOrder(focused());
     openShot(best.s.id);
   }, () => st.open && !st.ask);
   ui.prev.addEventListener('click', () => openShot(neighbor(-1)));
@@ -344,9 +358,9 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
       return;
     }
     const { id, saved } = addShot(analysis.shots, { t, by });
-    Object.assign(st, { id, ask: null, player: null, range: inRange({ t }) ? st.range : 'all' });
+    Object.assign(st, { id, ask: null, cell: null, range: inRange({ t }) ? st.range : 'all' });
     analysis.editShots(saved);
-    setOrder(shown(), false);
+    setOrder(shown());
     openShot(id, t); // 続きを見て、入ったかを選んでもらう
   }
 
@@ -374,7 +388,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     },
     // 新しい動画を開いたとき
     reset() {
-      Object.assign(st, { scene: null, range: 'all', player: null });
+      Object.assign(st, { scene: null, range: 'all', cell: null });
       backToList();
       render();
     },

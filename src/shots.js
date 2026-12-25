@@ -341,3 +341,16 @@ export function shotStats(shots, rule = POINTS.normal) {
   const list = [...rows.values()].sort((p, q) => p.team.localeCompare(q.team) || p.label - q.label);
   return { rows: list, totals, hasFt: list.some((r) => r.ft[1] > 0) };
 }
+
+// 表の数字から、そこに数えたシュートへ戻るために：shot は、who の行（label が null なら、そのチームの合計）の column の数に入っているか
+// column：'points' 入ったもの・'shots' と 'rate' フリースロー以外・'in'・'out'・'ft'・'reb'・'ast'。なければ、打ったもの全部（入ったか分からないものも）
+const COUNTED = {
+  points: (s) => s.made, shots: (s) => s.zone !== 'ft', rate: (s) => s.zone !== 'ft',
+  in: (s) => s.zone === 'in', out: (s) => s.zone === 'out', ft: (s) => s.zone === 'ft',
+};
+export function countedIn(shot, who, column) {
+  const credited = column === 'reb' || column === 'ast', one = credited ? shot.credit : shot;
+  if (!one || one.team !== who.team || (who.label !== null && one.label !== who.label)) return false;
+  if (credited) return one.kind === column;
+  return !column || (shot.made != null && COUNTED[column](shot));
+}

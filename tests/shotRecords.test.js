@@ -1,7 +1,7 @@
 // シュートの直した記録・場所・集計のテスト
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { POINTS, addShot, changeShot, doubtScorers, isUnsure, mergeShots, shotStats, zoneAt } from '../src/shots.js';
+import { POINTS, addShot, changeShot, countedIn, doubtScorers, isUnsure, mergeShots, shotStats, zoneAt } from '../src/shots.js';
 
 const FPS = 3;
 // 選手のつながりを作る。path：時刻ごとの [x, y]（1つだけなら、ずっとそこにいる）。枠の名前は "枚目:何人目"
@@ -193,6 +193,32 @@ test('rebounds, with those of the shooting team apart, and assists; also for pla
     ['a1', 3, [0, 0], 0], ['a2', 0, [2, 1], 1], ['b1', 3, [0, 0], 0], ['b2', 0, [2, 1], 0],
   ]);
   assert.deepEqual([s.totals.a.reb, s.totals.a.ast, s.totals.b.reb, s.totals.b.ast], [[2, 1], 1, [2, 1], 0]);
+});
+
+// ---------- 表の数字から、数えたシュートへ戻る ----------
+const by = (kind, who, sure = true) => ({ kind, team: who && who[0], label: who && Number(who[1]), sure });
+const PLAYS = [
+  ['a1', 'in', true, by('ast', 'a2')], ['a1', 'in', false, by('reb', 'b2')], ['a1', 'out', true, by('ast', null)], ['a1', 'out', false, by('reb', 'a2', false)],
+  ['a2', 'ft', true, null], ['a2', 'ft', false, by('reb', 'b1')], ['b1', 'out', false, by('reb', null, false)], ['b1', 'in', null, null],
+  ['b2', 'in', true, by('ast', 'b1')], [null, 'in', false, by('reb', 'a2')],
+].map(([who, zone, made, credit]) => ({ team: who && who[0], label: who && Number(who[1]), zone, made, sure: true, credit }));
+
+test('every number of the table leads back to exactly the shots it counted', () => {
+  const { rows, totals } = shotStats(PLAYS);
+  const shown = {
+    points: (r) => r.in[0] + r.out[0] + r.ft[0], shots: (r) => r.tries, rate: (r) => r.tries,
+    in: (r) => r.in[1], out: (r) => r.out[1], ft: (r) => r.ft[1], reb: (r) => r.reb[0], ast: (r) => r.ast,
+  };
+  for (const row of [...rows, totals.a, totals.b]) {
+    for (const [column, count] of Object.entries(shown)) {
+      assert.equal(PLAYS.filter((s) => countedIn(s, row, column)).length, count(row), `${row.team}${row.label} ${column}`);
+    }
+  }
+});
+
+test('without a column, all shots of the player or the team are meant, also those with an unknown result', () => {
+  const count = (team, label) => PLAYS.filter((s) => countedIn(s, { team, label })).length;
+  assert.deepEqual([count('a', 1), count('b', 1), count('b', null), count('a', null)], [4, 2, 3, 6]);
 });
 
 // ---------- 入れたチームが、次もボールを持っている ----------

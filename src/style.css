@@ -404,12 +404,14 @@ table.stats th {
 table.stats td { text-align: right; height: 28px; padding: 0 7px; box-shadow: inset 0 -1px #f0f0ee; white-space: nowrap; }
 table.stats :is(th, td):first-child { text-align: left; padding-left: 10px; }
 table.stats :is(th, td):last-child { padding-right: 10px; }
-table.stats tbody tr { cursor: pointer; }
+table.stats tbody tr, table.stats tfoot tr { cursor: pointer; }
 table.stats tr.team-a td:first-child, .stats-totals .team-a { color: var(--team-a); font-weight: 700; }
 table.stats tr.team-b td:first-child, .stats-totals .team-b { color: var(--team-b); font-weight: 700; }
 table.stats tr.sel td { background: #fff3b0; }
+table.stats tr.sel td.on { background: #ffd400; }
 table.stats td small { display: inline-block; min-width: 40px; font-size: 12px; font-weight: 400; color: var(--sub); }
-table.stats tfoot td { position: sticky; bottom: 0; background: #f6f6f7; font-weight: 700; } /* チームの合計。表を動かしても、いつも下に見える */
+table.stats tfoot td { position: sticky; bottom: 0; font-weight: 700; }
+table.stats tfoot tr:not(.sel) td { background: #f6f6f7; } /* チームの合計。表を動かしても、いつも下に見える */
 table.stats tfoot tr:nth-last-child(2) td { bottom: 28px; }
 table.stats tfoot tr:first-child td { box-shadow: inset 0 1px var(--line), inset 0 -1px #f0f0ee; }
 table.stats td.empty-note { text-align: left; color: var(--sub); white-space: normal; padding: 12px; }

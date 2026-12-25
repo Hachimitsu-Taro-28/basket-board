@@ -1,11 +1,11 @@
-// 選手ごとの数字の表。見出しを押すと並べ替え、行を押すとその選手を選ぶ（「走った距離」などの表と、スタッツの表で使う）
+// 選手ごとの数字の表。見出しを押すと並べ替え、行を押すとその選手（列に key があれば、その数字）を選ぶ（「走った距離」などの表と、スタッツの表で使う）
 
 export const TEAM_NAME = { a: '赤', b: '青' };
 export const playerName = (team, label) => `${TEAM_NAME[team]}${label ?? '?'}`;
 
-// columns：番号のあとに並べる列 [{ title, text: (row) => 文字（小さく添える所は note で）, value: (row) => 並べ替えに使う数 }]
-// onSelect：行を押したとき、選手（"a3" など）を渡す
-// → draw({ rows: [{ team, label, … }], totals: チームの合計の行（なくてもよい）, columns, selected, empty: 行がないときの案内 })
+// columns：番号のあとに並べる列 [{ title, text: (row) => 文字（小さく添える所は note で）, value: (row) => 並べ替えに使う数, key: 数字を選べる列の名前 }]
+// onSelect：押した行（"a3" など。合計の行は "a"）と、押した列の key を渡す
+// → draw({ rows: [{ team, label, … }], totals: チームの合計の行（なくてもよい）, columns, selected: 選んだ行, selectedKey: 選んだ列, empty: 行がないときの案内 })
 export function createStatsTable(table, onSelect) {
   const sort = { title: '番号', dir: 1 };
   const number = { title: '番号', text: (r) => playerName(r.team, r.label), value: (r) => (r.team === 'a' ? 0 : 1000) + (r.label ?? 999) };
@@ -13,7 +13,7 @@ export function createStatsTable(table, onSelect) {
 
   function draw(next) {
     last = next;
-    const { rows, selected, empty } = next;
+    const { rows, selected, selectedKey, empty } = next;
     if (!rows.length) {
       const tr = document.createElement('tr');
       tr.append(cell('td', empty, 'empty-note'));
@@ -34,23 +34,20 @@ export function createStatsTable(table, onSelect) {
       });
       head.append(th);
     }
-    const body = document.createElement('tbody');
-    for (const r of [...rows].sort((p, q) => (by.value(p) - by.value(q)) * sort.dir)) {
-      const id = r.team + r.label, tr = document.createElement('tr');
+    const line = (r, id, first) => {
+      const tr = document.createElement('tr'), cells = [cell('td', first), ...next.columns.map((c) => cell('td', c.text(r)))];
       tr.className = `team-${r.team}${id === selected ? ' sel' : ''}`;
-      tr.append(...columns.map((c) => cell('td', c.text(r))));
-      tr.addEventListener('click', () => onSelect(id));
-      body.append(tr);
-    }
+      if (id === selected && selectedKey) cells[columns.findIndex((c) => c.key === selectedKey)]?.classList.add('on');
+      tr.append(...cells);
+      tr.addEventListener('click', (e) => onSelect(id, columns[cells.indexOf(e.target.closest('td'))]?.key));
+      return tr;
+    };
+    const body = document.createElement('tbody');
+    for (const r of [...rows].sort((p, q) => (by.value(p) - by.value(q)) * sort.dir)) body.append(line(r, r.team + r.label, number.text(r)));
     const thead = document.createElement('thead');
     thead.append(head);
     const foot = document.createElement('tfoot'); // 並べ替えても、いつも下に出す
-    for (const r of next.totals ?? []) {
-      const tr = document.createElement('tr');
-      tr.className = `team-${r.team}`;
-      tr.append(cell('td', `${TEAM_NAME[r.team]} 合計`), ...next.columns.map((c) => cell('td', c.text(r))));
-      foot.append(tr);
-    }
+    for (const r of next.totals ?? []) foot.append(line(r, r.team, `${TEAM_NAME[r.team]} 合計`));
     table.replaceChildren(thead, body, foot);
   }
   return draw;
