@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>ボールの試作（確認用）</title>
+</head>
+<body class="ball-test">
+  <div id="bt">
+    <h1>ボールの試作（確認用）</h1>
+    <p>動画の一部を調べて、AIがボールをどのくらい見つけられるかを試します。動画はこの端末の中だけで使い、どこにも送りません。</p>
+    <div class="bt-row">
+      <label class="btn primary">動画を選ぶ<input id="bt-file" type="file" accept="video/*" hidden></label>
+      <span id="bt-name"></span>
+    </div>
+    <div id="bt-setup" hidden>
+      <div class="bt-stage"><video id="bt-video" playsinline muted controls preload="auto"></video></div>
+      <p>パスやシュートのある所まで動かしてから「調べる」を押すと、そこから10秒間を調べます。</p>
+      <div class="bt-row">
+        <div class="seg" id="bt-model"><button data-v="fast" class="on">速い</button><button data-v="accurate">正確</button></div>
+        <div class="seg" id="bt-split"><button data-v="1x1">分けない</button><button data-v="3x2" class="on">6つに分ける</button><button data-v="4x3">12に分ける</button></div>
+        <button id="bt-start" class="btn primary">調べる</button>
+        <button id="bt-stop" class="btn" hidden>中止</button>
+      </div>
+      <p id="bt-status"></p>
+      <progress id="bt-progress" max="1" value="0" hidden></progress>
+    </div>
+    <div id="bt-result" hidden>
+      <div class="bt-stage"><canvas id="bt-canvas"></canvas></div>
+      <div class="bt-row">
+        <button id="bt-play" class="btn">▶ ゆっくり再生</button>
+        <button id="bt-prev" class="btn">前のコマ</button>
+        <button id="bt-next" class="btn">次のコマ</button>
+        <span id="bt-pos"></span>
+      </div>
+      <input id="bt-seek" type="range" min="0" step="1" value="0">
+      <p>オレンジの丸＝選んだボール、うすい線＝直前1秒の動き、灰色の丸＝選ばなかった候補</p>
+      <div class="bt-scroll"><table id="bt-table"><thead><tr><th>調べ方</th><th>見つけたコマ</th><th>最長の見失い</th><th>かかった時間</th></tr></thead><tbody></tbody></table></div>
+      <p>「見つけたコマ」には、頭や床の模様などの見間違いも含まれます。丸が本当にボールに付いているかを見てください。</p>
+    </div>
+  </div>
+  <script type="module" src="./src/ballTest.js"></script>
+</body>
+</html>

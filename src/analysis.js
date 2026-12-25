@@ -23,7 +23,7 @@ export function courtRegion(calibration, vw, vh) {
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
-function seekTo(v, t) {
+export function seekTo(v, t) {
   return new Promise((resolve, reject) => {
     const done = () => { cleanup(); resolve(); };
     const fail = () => { cleanup(); reject(new Error('動画の読み込みに失敗しました')); };

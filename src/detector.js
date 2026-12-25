@@ -52,6 +52,14 @@ export async function loadDetector({ quality = 'fast', onProgress } = {}) {
             .filter((r) => r.label === 'person')
             .map((r) => ({ score: r.score, ...r.box }));
         },
+        // ボールの試作用：ボールの候補を、自信の低いものまで含めて返す
+        async detectBalls(canvas, threshold = 0.1) {
+          const out = await det(canvas, { threshold, percentage: false });
+          return out.filter((r) => r.label === 'sports ball').map((r) => ({
+            x: (r.box.xmin + r.box.xmax) / 2, y: (r.box.ymin + r.box.ymax) / 2,
+            r: Math.max(r.box.xmax - r.box.xmin, r.box.ymax - r.box.ymin) / 2, s: r.score,
+          }));
+        },
         dispose: () => det.dispose && det.dispose(),
       };
     } catch (e) {
