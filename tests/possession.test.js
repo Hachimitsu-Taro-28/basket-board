@@ -124,6 +124,16 @@ test('the hold stops when the player is lost from view for good', () => {
   assert.deepEqual(runs(make(18, { A: { have: { 0: 0.9 }, to: 1 }, B: { have: { 7: 0.9 } } })), [['A', 0, 4], ['B', 7, 10]]);
 });
 
+test('a hold tells when the player was last seen with the ball, and whether one look was all there was', () => {
+  const [a, b] = make(16, { A: { have: { 0: 0.9 } }, B: { have: { 6: 0.9, 7: 0.9 } } }).runs;
+  assert.deepEqual([a.last, a.t1, a.firm], [0, 2, false]); // 持っているとみなす時間は、次の人が持つまで続く
+  assert.deepEqual([b.last, b.firm], [7 / FPS, true]);
+  // 細かく見ても、つづけて見えた2コマだけでは足りない（0.3秒より短い）
+  assert.equal(make(16, { A: { have: { 0: 0.9, 1: 0.9 } } }, {}, null, 6).runs[0].firm, false);
+  // 手で決めたものは確か
+  assert.equal(make(9, { A: { edit: { 3: true } } }).runs[0].firm, true);
+});
+
 test('holderAt tells who has the ball at a time', () => {
   const p = make(16, { A: { have: { 1: 0.8 } }, B: { have: { 8: 0.9 } } });
   assert.equal(p.holderAt(0), null);

@@ -22,6 +22,7 @@ const MAX_GAP = 2.5; // 秒。手がかりがこれより長く途切れたら�
 const TAIL = 1; // 秒。最後の手がかりのあと、持っているとみなす時間
 const JUMP_PASS = 0.7; // 秒。シュートの姿勢のあと、これ以内に味方が持ったらジャンプしてのパス
 const MANUAL_REACH = 0.7; // 秒。手直しの前後この時間は、AIの手がかりを使わない
+const FIRM = 0.3; // 秒。最初の手がかりから最後までがこれより短いと、1コマだけの見間違いかもしれない
 const EPS = 1e-6;
 
 const samePlayer = (a, b) => a === b || (a.team === b.team && a.label === b.label);
@@ -55,7 +56,7 @@ function hintOf(d, balls, clear) {
 
 // shots：シュートの一覧（shots.js の mergeShots）。あれば、これに載っているものだけをシュートとする
 //   無い（null）ときは、AIが見た「打つ姿勢」から決める（リングを見張っていない、前の版の解析）
-// → { runs: [{ chain, t0, t1, shot }], passes: [{ from, to, t, x0, y0, x1, y1 }], holderAt(t) }
+// → { runs: [{ chain, t0, t1, shot, last: 最後に見えた時刻, firm: 確かか }], passes: [{ from, to, t, x0, y0, x1, y1 }], holderAt(t) }
 // ボールを調べていない解析結果なら null
 export function buildPossession(result, tracking, edits = {}, shots = null) {
   if (!result || !result.hoops) return null;
@@ -96,7 +97,7 @@ export function buildPossession(result, tracking, edits = {}, shots = null) {
     hints[fi].set(k, { v: 60, shot: true, end: s.t, at: { x: s.chain.sx[i], y: s.chain.sy[i] } });
     nobody[fi] = 0;
   }
-  for (const m of manual) if (m.on) { hints[m.fi].set(m.k, { v: 100, shot: false, at: m.at }); nobody[m.fi] = 0; }
+  for (const m of manual) if (m.on) { hints[m.fi].set(m.k, { v: 100, shot: false, hand: true, at: m.at }); nobody[m.fi] = 0; }
 
   // ---------- 2. いちばんつじつまの合う持ち主の順番 ----------
   // 状態は、0・1＝だれも持っていない（前に持っていたのが a・b）、2〜＝選手
@@ -136,12 +137,12 @@ export function buildPossession(result, tracking, edits = {}, shots = null) {
   for (const s of seen) {
     const g = groups[groups.length - 1];
     const shotBefore = shots && g?.last.shot; // 打ったあとに同じ人が拾っても、別の「持っている」にする
-    if (g && !shotBefore && g.last.k === s.k && s.t - g.last.t <= MAX_GAP + EPS) g.last = s;
-    else groups.push({ first: s, last: s });
+    if (g && !shotBefore && g.last.k === s.k && s.t - g.last.t <= MAX_GAP + EPS) Object.assign(g, { last: s, hand: g.hand || s.hand });
+    else groups.push({ first: s, last: s, hand: s.hand });
   }
   const end = frames.length ? frames[frames.length - 1].t : 0;
   const runs = [], passes = [];
-  groups.forEach(({ first, last }, i) => {
+  groups.forEach(({ first, last, hand }, i) => {
     const chain = chains[first.k];
     if (!chain) return;
     const next = groups[i + 1]?.first;
@@ -155,7 +156,7 @@ export function buildPossession(result, tracking, edits = {}, shots = null) {
     const kept = !shot && gap <= MAX_GAP + EPS && next.t <= chain.end + TAIL + EPS;
     // シュートは、放した時（一覧がなければ、その姿が見えたコマ）までを持っている時間とする。帯に見えるよう、1コマ分より短くはしない
     const t1 = kept ? Math.min(next.t, gone) : shot ? Math.max(last.end ?? last.t, first.t + 1 / fps) : Math.min(gone, last.t + (gap > MAX_GAP ? TAIL : MAX_GAP), chain.end + TAIL, end, next ? next.t : Infinity);
-    runs.push({ chain, t0: first.t, t1, shot });
+    runs.push({ chain, t0: first.t, t1, shot, last: last.t, firm: !!hand || last.t - first.t >= FIRM - EPS });
     if (kept && to?.team === chain.team && !samePlayer(to, chain)) {
       passes.push({ from: chain, to, t: next.t, x0: last.at.x, y0: last.at.y, x1: next.at.x, y1: next.at.y });
     }
