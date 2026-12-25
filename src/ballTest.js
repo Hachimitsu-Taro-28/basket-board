@@ -1,32 +1,36 @@
-// ボールの試作の確認用ページ：動画の10秒間を細かく調べ、見つけたボールを重ねて見せる
+// バスケ専用AIの確認用ページ：動画の10秒間を調べ、見つけた結果とかかった時間を見せる
 import './style.css';
 import './ballTest.css';
 import { seekTo } from './analysis.js';
-import { tiles, mergeBalls, ballPath, summarize } from './ballPath.js';
+import { KINDS, summarizeFrames } from './hoops.js';
 
-const FPS = 10; // ボールは速いので、選手（1秒に3回）より細かく調べる
 const LENGTH = 10; // 秒
 const VIEW_W = 960; // 結果を見せる絵の横幅
 
 const $ = (id) => document.getElementById(`bt-${id}`);
 const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
 let url = null, stop = false, running = false, playing = null;
-let shown = null; // いま見せている結果 { frames: [{ t, img, balls }], path, scale }
+let detector = null; // 一度準備したら、次に調べるときも使う
+let shown = null; // いま見せている結果 { frames: [{ img, dets }], scale, fps }
 let drawSeq = 0;
 
-function seg(el) {
-  el.querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
-    if (!running) el.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
-  }));
-  return () => el.querySelector('.on');
+for (const [kind, k] of new Map(Object.values(KINDS).map((k) => [k.kind, k]))) {
+  const li = document.createElement('li');
+  li.dataset.kind = kind;
+  li.style.setProperty('--c', k.color);
+  li.textContent = k.label;
+  $('legend').append(li);
 }
-const model = seg($('model')), split = seg($('split'));
+$('fps').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => {
+  if (!running) $('fps').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b));
+}));
 
 function clearShown() {
   setPlaying(false);
-  if (shown) shown.frames.forEach((f) => URL.revokeObjectURL(f.img));
+  shown?.frames.forEach((f) => URL.revokeObjectURL(f.img));
   shown = null;
 }
+const duration = (sec) => (sec < 90 ? `約${Math.round(sec)}秒` : `約${Math.round(sec / 60)}分`);
 
 $('file').addEventListener('change', () => {
   const file = $('file').files[0];
@@ -44,68 +48,56 @@ $('file').addEventListener('change', () => {
 });
 video.addEventListener('error', () => { if (video.getAttribute('src')) $('status').textContent = 'この動画は再生できませんでした。'; });
 
-$('stop').addEventListener('click', () => { stop = true; });
+$('stop').addEventListener('click', () => { stop = true; $('status').textContent = '中止しています…'; });
 $('start').addEventListener('click', async () => {
-  if (running || !video.videoWidth) return;
+  if (running) return;
+  if (!video.videoWidth) { $('status').textContent = '動画の準備ができてから、もう一度押してください。'; return; }
   running = true; stop = false;
   video.pause();
   video.controls = false;
-  $('start').disabled = true; $('stop').hidden = false; $('progress').hidden = false;
+  $('start').disabled = true; $('stop').hidden = false;
+  $('progress').hidden = false; $('progress').value = 0;
   const w = video.videoWidth, h = video.videoHeight, from = video.currentTime;
-  const [cols, rows] = split().dataset.v.split('x').map(Number);
-  const label = `${model().textContent}・${split().textContent}`;
+  const fps = Number($('fps').querySelector('.on').dataset.v);
   const frames = [];
-  let detector = null, lock = null;
+  let lock = null, kept = false;
   try {
     try { lock = await navigator.wakeLock?.request('screen'); } catch { /* 使えなくても続ける */ }
-    $('status').textContent = 'AIを準備しています…';
-    const { loadDetector } = await import('./detector.js');
-    detector = await loadDetector({ quality: model().dataset.v, onProgress: (p) => {
-      $('status').textContent = `AIの部品を読み込んでいます… ${Math.round(p * 100)}%`;
-      $('progress').value = p;
-    } });
-
-    const full = document.createElement('canvas');
-    full.width = w; full.height = h;
-    const fctx = full.getContext('2d', { willReadFrequently: true });
-    const part = document.createElement('canvas');
-    const pctx = part.getContext('2d', { willReadFrequently: true });
+    if (!detector) {
+      $('status').textContent = 'AIを準備しています…（初回は1分ほどかかることがあります）';
+      const { loadHoopsDetector } = await import('./hoopsDetector.js');
+      detector = await loadHoopsDetector({ onProgress: (p) => {
+        $('progress').value = p;
+        $('status').textContent = p < 1 ? `AIの部品を読み込んでいます… ${Math.floor(p * 100)}%` : 'AIを準備しています…';
+      } });
+    }
     const view = document.createElement('canvas');
     const scale = Math.min(1, VIEW_W / w);
     view.width = Math.round(w * scale); view.height = Math.round(h * scale);
 
-    const total = Math.max(1, Math.floor(Math.min(LENGTH, video.duration - from) * FPS));
+    const total = Math.max(1, Math.floor(Math.min(LENGTH, video.duration - from) * fps));
     const started = performance.now();
     for (let i = 0; i < total && !stop; i++) {
-      const t = Math.min(from + i / FPS, Math.max(0, video.duration - 0.05));
+      const t = Math.min(from + i / fps, Math.max(0, video.duration - 0.05));
       if (Math.abs(video.currentTime - t) > 1e-3) await seekTo(video, t);
-      fctx.drawImage(video, 0, 0, w, h);
-      const balls = [];
-      for (const q of tiles(w, h, cols, rows)) {
-        part.width = q.w; part.height = q.h;
-        pctx.drawImage(full, q.x, q.y, q.w, q.h, 0, 0, q.w, q.h);
-        for (const b of await detector.detectBalls(part)) balls.push({ ...b, x: b.x + q.x, y: b.y + q.y });
-      }
-      view.getContext('2d').drawImage(full, 0, 0, view.width, view.height);
+      const dets = await detector.detect(video, w, h);
+      view.getContext('2d').drawImage(video, 0, 0, view.width, view.height);
       const blob = await new Promise((r) => view.toBlob(r, 'image/jpeg', 0.8));
-      frames.push({ t, img: URL.createObjectURL(blob), balls: mergeBalls(balls) });
+      frames.push({ img: URL.createObjectURL(blob), dets });
       const left = ((performance.now() - started) / (i + 1)) * (total - i - 1) / 1000;
       $('progress').value = (i + 1) / total;
-      $('status').textContent = `調べています… ${i + 1} / ${total} コマ（のこり 約${Math.ceil(left)}秒）`;
+      $('status').textContent = `調べています… ${i + 1} / ${total} コマ（のこり ${duration(left)}）`;
     }
+    if (stop) { $('status').textContent = '中止しました。'; return; }
     const sec = (performance.now() - started) / 1000;
-    if (stop) {
-      frames.forEach((f) => URL.revokeObjectURL(f.img));
-      $('status').textContent = '中止しました。';
-      return;
-    }
     clearShown();
-    shown = { frames, path: ballPath(frames.map((f) => f.balls), { width: w, fps: FPS }), scale };
+    shown = { frames, scale, fps };
+    kept = true;
     canvas.width = view.width; canvas.height = view.height;
-    const s = summarize(shown.path, FPS);
+    const s = summarizeFrames(frames.map((f) => f.dets));
     const tr = document.createElement('tr');
-    [label, `${s.found} / ${s.total}（${Math.round((100 * s.found) / s.total)}%）`, `${s.longestGap.toFixed(1)}秒`,
-      `${Math.round(sec)}秒${detector.device === 'webgpu' ? '' : '（遅い方式）'}`]
+    [`1秒に${fps}回・${detector.device === 'webgpu' ? '速い方式' : '遅い方式'}`, `${sec.toFixed(1)}秒（1コマ ${(sec / total).toFixed(2)}秒）`,
+      duration((sec / total) * fps * 60), `${s.holder} / ${s.frames}`, `${s.players}人`]
       .forEach((x) => { const td = document.createElement('td'); td.textContent = x; tr.append(td); });
     $('table').tBodies[0].append(tr);
     $('seek').max = String(frames.length - 1);
@@ -114,14 +106,14 @@ $('start').addEventListener('click', async () => {
     go(0);
   } catch (e) {
     console.error(e);
-    frames.forEach((f) => URL.revokeObjectURL(f.img));
-    $('status').textContent = `調べられませんでした（${e.message || e}）`;
+    $('status').textContent = `調べられませんでした（${e?.message || e}）`;
   } finally {
+    if (!kept) frames.forEach((f) => URL.revokeObjectURL(f.img));
     running = false;
     video.controls = true;
     $('start').disabled = false; $('stop').hidden = true; $('progress').hidden = true;
-    try { detector?.dispose(); lock?.release(); } catch { /* なし */ }
-    if (Number.isFinite(from)) video.currentTime = from; // 別の調べ方で同じ所を試せるように
+    lock?.release().catch(() => {});
+    video.currentTime = from; // 別の調べ方で同じ所を試せるように
   }
 });
 
@@ -130,27 +122,25 @@ async function go(i) {
   if (!shown) return;
   i = Math.max(0, Math.min(shown.frames.length - 1, i));
   $('seek').value = String(i);
-  const { frames, path, scale } = shown, f = frames[i], me = ++drawSeq;
+  const { frames, scale } = shown, f = frames[i], me = ++drawSeq;
   const img = new Image();
   img.src = f.img;
   try { await img.decode(); } catch { return; }
   if (me !== drawSeq) return;
   ctx.drawImage(img, 0, 0);
-  const ring = (b, color, width) => {
-    ctx.strokeStyle = color; ctx.lineWidth = width;
-    ctx.beginPath(); ctx.arc(b.x * scale, b.y * scale, Math.max(8, b.r * scale + 5), 0, Math.PI * 2); ctx.stroke();
-  };
-  f.balls.filter((b) => b !== path[i]).forEach((b) => ring(b, '#bbb', 1.5));
-  ctx.strokeStyle = 'rgba(255,140,0,0.6)'; ctx.lineWidth = 3; ctx.beginPath();
-  path.slice(Math.max(0, i - FPS), i + 1).filter(Boolean).forEach((b, k) => (k ? ctx.lineTo(b.x * scale, b.y * scale) : ctx.moveTo(b.x * scale, b.y * scale)));
-  ctx.stroke();
-  if (path[i]) ring(path[i], '#ff8c00', 4);
-  $('pos').textContent = `${i + 1} / ${frames.length}　${path[i] ? `ボールあり（自信 ${Math.round(path[i].s * 100)}%）` : '見つからない'}`;
+  for (const d of [...f.dets].reverse()) {
+    const [x0, y0, x1, y1] = d.b.map((v) => v * scale);
+    const main = d.kind === 'holder' || d.kind === 'shooter';
+    ctx.strokeStyle = d.color; ctx.lineWidth = main ? 5 : 2;
+    ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  }
+  const main = f.dets.find((d) => d.kind === 'shooter') || f.dets.find((d) => d.kind === 'holder');
+  $('pos').textContent = `${i + 1} / ${frames.length}　${main ? `${main.label}（自信 ${Math.round(main.s * 100)}%）` : '持つ選手は見つからない'}`;
 }
 const at = () => Number($('seek').value);
 function setPlaying(on) {
   clearInterval(playing);
-  playing = on ? setInterval(() => go(at() >= shown.frames.length - 1 ? 0 : at() + 1), 2000 / FPS) : null; // 半分の速さ
+  playing = on ? setInterval(() => go(at() >= shown.frames.length - 1 ? 0 : at() + 1), 2000 / shown.fps) : null; // 半分の速さ
   $('play').textContent = on ? '❚❚ 止める' : '▶ ゆっくり再生';
 }
 $('seek').addEventListener('input', () => { setPlaying(false); go(at()); });
