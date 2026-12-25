@@ -234,7 +234,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     const who = { a: '赤チームの選手', b: '青チームの選手', ref: '無効にしたい人（審判など）' }[pick.get()];
     $('team-text').innerHTML = `動画の上で、<b>${who}</b>を1人タップしてください（一時停止中の画面で）。`
       + `<br>登録済み：赤 ${t.a.length}${chips(t.a)}　青 ${t.b.length}${chips(t.b)}　無効 ${t.ref.length}${chips(t.ref)}`
-      + `<br>赤と青を1人ずつ登録したら「完了」。${state.result?.hoops ? '審判は自動で「無効」になります。' : ''}チーム分けを間違えた選手は、完了のあとに選手をタップして直せます。`;
+      + `<br>赤と青を1人ずつで「完了」できます。別の選手も足して2人ずつにすると、チームの間違いが減ります。${state.result?.hoops ? '審判は自動で「無効」になります。' : ''}`;
   }
 
   // 動画の上をタップ → その位置の人の服の色を登録
@@ -253,7 +253,11 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     if (!best || !best.c) { flash('そこには選手が見つかっていません。選手の体をタップしてください。'); return; }
     const team = pick.get();
     state.teams[team].push({ c: best.c, c2: best.c2 || null, p: best.p || null, p2: best.p2 || null });
-    if (team === 'a' && state.teams.b.length === 0) pick.set('b');
+    const { a, b } = state.teams;
+    if (state.result.hoops && team !== 'ref') {
+      // 審判は自動で分かるので、赤→青→赤→青と2人ずつ登録しやすいように切り替える
+      if (Math.min(a.length, b.length) < 2) pick.set(a.length <= b.length ? 'a' : 'b');
+    } else if (team === 'a' && state.teams.b.length === 0) pick.set('b');
     else if (team === 'b' && state.teams.ref.length === 0 && state.teams.a.length > 0) pick.set('ref');
     recompute();
     renderTeamBar();

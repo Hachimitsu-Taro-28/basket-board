@@ -39,10 +39,22 @@ export function classifyDetail(det, teams) {
   }
   const order = ['a', 'b', 'ref'].sort((p, q) => dist[p] - dist[q]);
   if (dist[order[0]] > UNKNOWN_COLOR_DIST) return { cls: 'none', sure: false };
-  return { cls: order[0], sure: dist[order[1]] - dist[order[0]] >= SURE_MARGIN };
+  return { cls: order[0], sure: dist[order[1]] - dist[order[0]] >= SURE_MARGIN, gap: Math.abs(dist.a - dist.b) };
 }
 export function classify(det, teams) {
   return classifyDetail(det, teams).cls;
+}
+
+// コートに出るのは1チーム5人まで。ある時刻に6人以上いたら、色がはっきりしない人だけを、
+// 迷いの大きい順に、まだ5人いない反対のチームへ移す（色がはっきりした人は、大人数の練習もあるので動かさない）
+const TEAM_SIZE = 5;
+function limitTeams(list) {
+  const count = (cls) => list.filter((d) => d.cls === cls && insideCourt(d.x, d.y)).length;
+  for (const [from, to] of [['a', 'b'], ['b', 'a']]) {
+    const unsure = list.filter((d) => d.cls === from && !d.sure && !d.manualTeam && d.gap != null && insideCourt(d.x, d.y)).sort((p, q) => p.gap - q.gap);
+    while (unsure.length && count(from) > TEAM_SIZE && count(to) < TEAM_SIZE) unsure.shift().cls = to;
+  }
+  return list;
 }
 
 const TRACK_MARGIN = 2.5; // コートの外側この距離（m）までの人は追う（スローインの選手など）。作戦盤に出すのはコートの中にいる間だけ
@@ -108,9 +120,9 @@ export function buildTracks(result, calibration, teams, edits) {
       // AIが審判と見分けた人は「無効」。1コマだけの見間違いもあるので、はっきりしない色と同じ軽い票にする
       const cd = e.team ? { cls: e.team, sure: true } : d.r ? { cls: 'ref', sure: false } : teamsReady ? classifyDetail(d, teams) : { cls: 'none', sure: false };
       const cls = cd.cls;
-      list.push({ fi, di, key, t: f.t, x, y, cls, sure: cd.sure, manualTeam: !!e.team, label: e.label, edited: e.x != null, hasEdit: Object.keys(e).length > 0, s: d.s, box: d.b });
+      list.push({ fi, di, key, t: f.t, x, y, cls, sure: cd.sure, gap: cd.gap, manualTeam: !!e.team, label: e.label, edited: e.x != null, hasEdit: Object.keys(e).length > 0, s: d.s, box: d.b });
     });
-    return dedupe(list);
+    return limitTeams(dedupe(list));
   });
 
   // ---------- 2. となりの時刻どうしをつなぐ ----------
@@ -281,10 +293,15 @@ export function buildTracks(result, calibration, teams, edits) {
     }
     for (const c of list) {
       if (c.label != null) continue;
-      const busy = new Set(list.filter((o) => o !== c && o.label != null && o.start <= c.end + 0.5 && o.end >= c.start - 0.5).map((o) => o.label));
-      let n = 1;
-      while (busy.has(n)) n++;
-      c.label = n;
+      // 同じ番号が続けて別の人に付くと紛らわしいので、0.5秒あける。それで6番以降になるなら、あけずに使い回す
+      const free = (margin) => {
+        const busy = new Set(list.filter((o) => o !== c && o.label != null && o.start <= c.end + margin && o.end >= c.start - margin).map((o) => o.label));
+        let n = 1;
+        while (busy.has(n)) n++;
+        return n;
+      };
+      const n = free(0.5);
+      c.label = n > TEAM_SIZE ? free(0) : n;
     }
   }
 
@@ -312,7 +329,7 @@ export function buildTracks(result, calibration, teams, edits) {
       x += (c.sx[i + 1] - x) * r;
       y += (c.sy[i + 1] - y) * r;
     }
-    return { x, y, held };
+    return { x, y, held, near };
   }
   // 作戦盤に出すか：コートの中にいる間だけ（作戦盤で動かせる範囲 ±0.5m より少し広く見る）
   const onBoard = (c, p) => insideCourt(p.x, p.y, c.edited ? 0.6 : BOARD_MARGIN);
@@ -350,10 +367,10 @@ export function buildTracks(result, calibration, teams, edits) {
       for (const c of chains) {
         if (!visible(c)) continue;
         if (t < c.start - dt * 0.6 || t > c.end + dt * 0.6) continue;
-        const { x, y, held } = posAt(c, t);
+        const { x, y, held, near } = posAt(c, t);
         if (held) continue; // 長く見失っている間は出さない（重なって隠れた人の、古い位置のマーカーが残らないように）
         if (!onBoard(c, { x, y })) continue; // コートの外にいる間は作戦盤に出さない
-        out.push({ chain: c, team: c.team, label: c.label, x, y });
+        out.push({ chain: c, team: c.team, label: c.label, x, y, near });
       }
       // 同じチームのマーカーがほぼ同じ場所に2つあるときは、長く追えている方だけ出す
       out.sort((p, q) => q.chain.pts.length - p.chain.pts.length);
@@ -364,7 +381,10 @@ export function buildTracks(result, calibration, teams, edits) {
           && Math.hypot(p.x - q.x, p.y - q.y) < 0.6);
         if (!dup) kept.push(p);
       }
-      return kept;
+      // 隠れて見えていない人の印は、5人の中に収まるときだけ出す（見つけ直した人の印と二重にならないように）
+      const roomFor = (cls) => TEAM_SIZE - kept.filter((p) => p.team === cls && p.near).length;
+      const room = { a: roomFor('a'), b: roomFor('b') };
+      return kept.filter((p) => p.near || room[p.team] == null || room[p.team]-- > 0);
     },
   };
 }

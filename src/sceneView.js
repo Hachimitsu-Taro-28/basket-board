@@ -31,6 +31,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     sort: { key: 'label', dir: 1 },
     loop: false,
     scenes: [], // 名前を付けて残した場面 [{ name, t0, t1 }]
+    current: null, // 残した場面のうち、いま開いているもの
     tracks: [],
     stats: null,
     ball: null, // ボールを持っていた時間・パス（ボールを調べていない解析結果なら null）
@@ -70,7 +71,9 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     if (st.selected && !st.tracks.some((t) => t.team + t.label === st.selected)) st.selected = null;
   }
 
-  function setScene(t0, t1) {
+  // saved：残した場面を開いたとき、その場面
+  function setScene(t0, t1, saved = null) {
+    st.current = saved;
     st.scene = normalizeScene(t0, t1, video.duration || 0);
     setLoop(false);
     compute();
@@ -255,9 +258,32 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     }
   }
 
+  // いま開いている「残した場面」を、ボタンと一覧に出す
+  function currentState() {
+    const t = video.currentTime;
+    return !video.paused && t >= st.scene.t0 - 0.1 && t <= st.scene.t1 + 0.1 ? '再生中' : '選択中';
+  }
+  function renderCurrent() {
+    const s = st.current;
+    // 押している途中に作り直すと押せなくなるので、変わったときだけ書き換える
+    const now = s ? `${currentState()} ${s.name}` : `${st.scenes.length}`;
+    if (ui.listBtn.dataset.now === now && ui.listBtn.classList.contains('current') === !!s) return;
+    ui.listBtn.dataset.now = now;
+    ui.listBtn.classList.toggle('current', !!s);
+    if (!s) { ui.listBtn.textContent = `残した場面 ${st.scenes.length} ▾`; return; }
+    const state = document.createElement('small');
+    state.textContent = currentState();
+    const name = document.createElement('span');
+    name.textContent = s.name;
+    ui.listBtn.replaceChildren(state, name, ' ▾');
+    const tag = ui.list.querySelector('.scene-chip.on em');
+    if (tag) tag.textContent = state.textContent;
+  }
+  for (const ev of ['play', 'pause', 'timeupdate', 'seeked']) video.addEventListener(ev, () => { if (st.open && st.current) renderCurrent(); });
+
   function renderList() {
     ui.list.replaceChildren();
-    ui.listBtn.textContent = `残した場面 ${st.scenes.length} ▾`;
+    renderCurrent();
     if (!st.scenes.length) {
       const span = document.createElement('span');
       span.className = 'scene-list-empty';
@@ -267,11 +293,19 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     }
     st.scenes.forEach((s, i) => {
       const chip = document.createElement('span');
-      chip.className = 'scene-chip';
+      chip.className = `scene-chip${s === st.current ? ' on' : ''}`;
       const open = document.createElement('button');
       open.className = 'scene-chip-name';
-      open.textContent = s.name;
-      open.addEventListener('click', () => { setScene(s.t0, s.t1); video.currentTime = st.scene.t0; onListChange && onListChange(); });
+      const name = document.createElement('span');
+      name.textContent = s.name;
+      open.append(name);
+      if (s === st.current) {
+        open.setAttribute('aria-current', 'true');
+        const tag = document.createElement('em');
+        tag.textContent = currentState();
+        open.append(tag);
+      }
+      open.addEventListener('click', () => { setScene(s.t0, s.t1, s); video.currentTime = st.scene.t0; onListChange && onListChange(); });
       const del = document.createElement('button');
       del.className = 'scene-chip-del';
       del.textContent = '×';
@@ -279,6 +313,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
       del.addEventListener('click', () => {
         if (!confirm(`「${s.name}」を消しますか？`)) return;
         st.scenes.splice(i, 1);
+        if (st.current === s) st.current = null;
         renderList();
         onChange && onChange();
       });
@@ -327,7 +362,8 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     if (!st.scene) return;
     const name = prompt('場面の名前', `場面${st.scenes.length + 1}`);
     if (name === null) return; // やめた
-    st.scenes.push({ name: name.trim() || `場面${st.scenes.length + 1}`, t0: st.scene.t0, t1: st.scene.t1 });
+    st.current = { name: name.trim() || `場面${st.scenes.length + 1}`, t0: st.scene.t0, t1: st.scene.t1 };
+    st.scenes.push(st.current);
     renderList();
     onChange && onChange();
   });
@@ -339,6 +375,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     toggleSelect,
     get scenes() { return st.scenes.map((s) => ({ ...s })); },
     setScenes(list) {
+      st.current = null;
       st.scenes = (list || []).filter((s) => s && isFinite(s.t0) && isFinite(s.t1)).map((s) => ({ name: String(s.name ?? '場面'), t0: s.t0, t1: s.t1 }));
       renderList();
     },
@@ -352,6 +389,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     reset() {
       setOpen(false);
       st.scene = null;
+      st.current = null;
       st.selected = null;
       st.scenes = [];
       st.tracks = [];
