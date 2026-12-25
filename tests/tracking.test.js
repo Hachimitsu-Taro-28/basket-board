@@ -398,6 +398,13 @@ test('someone who never enters the court has no number to swap', () => {
   assert.deepEqual(tr.numbersBefore(bench, 3), []);
 });
 
+test('people found at the same moment are numbered from left to right', () => {
+  const stand = (x, y, c = RED) => () => ({ x, y, c });
+  const { result, keys } = scene([stand(12, 3), stand(2, 9), stand(7, 5), stand(9, 6, BLUE), stand(4, 6, BLUE)], 10);
+  const tr = buildTracks(result, calibration, teams, {});
+  assert.deepEqual(keys.map((k) => marks(tr, k)), [['a3'], ['a1'], ['a2'], ['b2'], ['b1']]);
+});
+
 test('someone waiting beside the court who steps on the line for a moment takes no number', () => {
   const { result, keys } = scene([
     () => ({ x: 4, y: 5 }),
@@ -438,11 +445,11 @@ test('teammates in the same clothes who meet and turn back are told apart by the
 test('a player who comes back after a few seconds takes the old number, not one unused for a long time', () => {
   const { result, keys } = scene([
     () => ({ x: 2, y: 2 }),
-    (f) => (f < 180 || f >= 195 ? { x: f < 180 ? 12 : 10, y: 9 } : null), // 赤2：5秒間見えず、2m先でまた見つかる
-    (f) => (f < 6 ? { x: 9.8, y: 9.4 } : null), // 赤3：はじめの2秒だけ、その近くにいた
+    (f) => (f < 180 || f >= 195 ? { x: f < 180 ? 12 : 10, y: 9 } : null), // 赤3：5秒間見えず、2m先でまた見つかる
+    (f) => (f < 6 ? { x: 9.8, y: 9.4 } : null), // 赤2：はじめの2秒だけ、その近くにいた
   ], 230);
   const tr = buildTracks(result, calibration, teams, {});
-  assert.deepEqual(marks(tr, keys[1]), ['a2']);
+  assert.deepEqual(marks(tr, keys[1]), ['a3']);
 });
 
 test('two swaps a few seconds apart are put right together', () => {

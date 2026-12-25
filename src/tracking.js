@@ -102,7 +102,7 @@ export function buildTracks(result, calibration, teams, edits) {
       end: pts[pts.length - 1].t,
     });
   }
-  chains.sort((a, b) => a.start - b.start);
+  chains.sort((a, b) => a.start - b.start || a.pts[0].x - b.pts[0].x); // 番号は見つかった順、同時ならコートの左から（計算の途中の都合では変わらない）
   chains.forEach((c, i) => { c.id = i + 1; });
   limitTeams(chains, result.frames.length);
 
