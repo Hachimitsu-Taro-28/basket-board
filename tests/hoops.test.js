@@ -57,8 +57,8 @@ test('two people standing side by side stay two', () => {
   assert.equal(read([{ p: { 4: 0.9 }, b: A }, { p: { 4: 0.8 }, b: [0.57, 0.5, 0.1, 0.2] }]).people.length, 2);
 });
 
-test('balls come with their centre and score, one per place', () => {
-  const { balls } = read([{ p: { 1: 0.5 }, b: [0.2, 0.3, 0.02, 0.02] }, { p: { 1: 0.4 }, b: [0.201, 0.3, 0.02, 0.02] }, { p: { 1: 0.05 }, b: [0.8, 0.8, 0.02, 0.02] }]);
+test('balls come with their centre, width and score, one per place', () => {
+  const { balls } = read([{ p: { 1: 0.5 }, b: [0.2, 0.3, 0.02, 0.03] }, { p: { 1: 0.4 }, b: [0.201, 0.3, 0.02, 0.02] }, { p: { 1: 0.05 }, b: [0.8, 0.8, 0.02, 0.02] }]);
   assert.equal(balls.length, 1);
-  near(balls[0].x, 200); near(balls[0].y, 300); near(balls[0].score, 0.5);
+  near(balls[0].x, 200); near(balls[0].y, 300); near(balls[0].w, 20); near(balls[0].score, 0.5);
 });

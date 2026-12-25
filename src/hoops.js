@@ -27,13 +27,13 @@ function onePerPlace(list) {
 }
 
 // logits：候補の数×n、boxes：候補の数×4（中心x, 中心y, 幅, 高さ。0〜1）
-// → { people: [{ xmin, ymin, xmax, ymax, score, ref, have, shot }], balls: [{ x, y, score }], rims: [{ x, y, w, score }] }（画像のピクセル単位）
+// → { people: [{ xmin, ymin, xmax, ymax, score, ref, have, shot }], balls: [{ x, y, w, score }], rims: [{ x, y, w, score }] }（画像のピクセル単位）
 export function readPeople(logits, boxes, n, width, height) {
   const people = [], balls = [], rims = [];
   for (let i = 0; i < boxes.length / 4; i++) {
     const p = (k) => 1 / (1 + Math.exp(-logits[i * n + k]));
     const cx = boxes[i * 4] * width, cy = boxes[i * 4 + 1] * height, w = boxes[i * 4 + 2] * width, h = boxes[i * 4 + 3] * height;
-    if (p(BALL) >= MIN_HINT) balls.push({ x: cx, y: cy, r: Math.max(w, h) / 2, score: p(BALL) });
+    if (p(BALL) >= MIN_HINT) balls.push({ x: cx, y: cy, w, r: Math.max(w, h) / 2, score: p(BALL) });
     if (p(RIM) >= MIN_RIM) rims.push({ x: cx, y: cy, w, r: Math.max(w, h) / 2, score: p(RIM) });
     const asPlayer = Math.max(...PLAYER_KINDS.map(p)), asRef = p(REF);
     if (Math.max(asPlayer, asRef) < MIN_HINT) continue;
@@ -48,7 +48,7 @@ export function readPeople(logits, boxes, n, width, height) {
   }
   return {
     people: kept.map(({ asPlayer, asRef, ...d }) => ({ ...d, score: Math.max(asPlayer, asRef), ref: asRef > asPlayer })),
-    balls: onePerPlace(balls).map(({ x, y, score }) => ({ x, y, score })),
+    balls: onePerPlace(balls).map(({ x, y, w, score }) => ({ x, y, w, score })),
     rims: onePerPlace(rims).map(({ x, y, w, score }) => ({ x, y, w, score })),
   };
 }

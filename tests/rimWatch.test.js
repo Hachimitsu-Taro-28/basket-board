@@ -1,0 +1,180 @@
+// リングのまわりの絵の計算のテスト
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { calibration, person, project, RIM } from './camera.js';
+import { SMALL, chooseRim, courtCamera, createChooser, guessRim, motion, netSway, shrink, smallArea, watchRim, zoomArea } from '../src/rimWatch.js';
+
+const close = (a, b, eps, what = '') => assert.ok(Math.abs(a - b) <= eps, `${what} ${a} ≠ ${b}`);
+const M = SMALL / 3.2; // 小さい絵の1m
+const CX = SMALL / 2, CY = SMALL * 0.62; // リングの場所
+
+// 体育館の壁のような、なめらかな模様
+const wall = (x, y) => 120 + 45 * Math.sin(x * 0.31 + y * 0.12) + 45 * Math.cos(y * 0.23 - x * 0.07);
+// 壁の絵に、別の物を重ねる。paint(x, y) が数を返した所だけ、その明るさになる
+function pic(paint = () => null, dx = 0) {
+  const rgba = new Uint8ClampedArray(SMALL * SMALL * 4);
+  for (let y = 0; y < SMALL; y++) for (let x = 0; x < SMALL; x++) rgba.fill(paint(x, y) ?? wall(x + dx, y), (y * SMALL + x) * 4, (y * SMALL + x) * 4 + 3);
+  return shrink(rgba);
+}
+// リングから (mx, my) m の所の、半径 r m の丸
+const disc = (mx, my, r, v = 250) => (x, y) => (Math.hypot(x - CX - mx * M, y - CY - my * M) < r * M ? v : null);
+// ネットの場所全体
+const net = (x, y) => (Math.abs(x - CX) < 0.32 * M && y > CY + 0.05 * M && y < CY + 0.62 * M ? wall(x, y) + 60 : null);
+
+// ---------- 場所 ----------
+test('the camera puts a point above the floor where it is seen', () => {
+  const cam = courtCamera(calibration, RIM);
+  for (const [x, y, z] of [[7.5, 1.575, 3.05], [7.5, 1.575, 0], [3, 7, 2], [12, 4, 4]]) {
+    const p = cam.at(x, y, z), q = project(x, y, z);
+    close(Math.hypot(p.x - q.x, p.y - q.y) / p.m, 0, 0.35, `${x},${y},${z}`); // ずれ（m）。コートの端の高い所がいちばんずれる
+  }
+  close(cam.m, project(7.5, 1.575, 0).y - project(7.5, 1.575, 1).y, 4);
+  assert.ok(cam.at(7.5, 10, 1).m > cam.at(7.5, 2, 1).m); // 手前ほど大きい
+});
+
+test('a ring that is not above its floor point gives no camera', () => {
+  const floor = project(7.5, 1.575);
+  assert.equal(courtCamera(calibration, { x: floor.x, y: floor.y + 40 }), null);
+});
+
+test('the ring can be guessed from how tall the players look', () => {
+  const g = guessRim([person(3, 6), person(8, 3), person(12, 9), person(6, 8), person(9, 5)], calibration);
+  close(g.x, RIM.x, 0.3 * g.m); close(g.y, RIM.y, 0.3 * g.m);
+  assert.equal(guessRim([], calibration), null);
+});
+
+test('people far outside the court do not count for the guess', () => {
+  const small = person(7, 5, 0.6); // 位置はコートの中だが、小さく見える人（子どもなど）が少しいても変わらない
+  const g = guessRim([person(3, 6), person(8, 3), person(12, 9), small], calibration);
+  close(g.y, RIM.y, 0.4 * g.m);
+});
+
+test('the surest ring near the expected place is chosen', () => {
+  const rims = [{ x: 500, y: 90, score: 0.9 }, { x: 110, y: 100, score: 0.4 }, { x: 95, y: 100, score: 0.7 }];
+  assert.equal(chooseRim(rims, { x: 100, y: 100 }, 50), rims[2]);
+  assert.equal(chooseRim(rims, { x: 300, y: 300 }, 50), null);
+});
+
+test('the pictures around the ring: 3.2 m and 5 m squares', () => {
+  const a = smallArea({ x: 500, y: 300 }, 50), b = zoomArea({ x: 500, y: 300 }, 50, 1280, 720);
+  assert.deepEqual([a.size, a.x, Math.round(a.y * 10) / 10], [160, 420, 200.8]);
+  assert.deepEqual([b.size, b.x, b.y], [250, 375, 150]);
+});
+
+test('near the edge of the video the enlarged picture is moved inside', () => {
+  assert.deepEqual(zoomArea({ x: 60, y: 40 }, 50, 1280, 720), { x: 0, y: 0, size: 250 });
+  assert.deepEqual(zoomArea({ x: 1270, y: 700 }, 50, 1280, 720), { x: 1030, y: 470, size: 250 });
+  assert.deepEqual(zoomArea({ x: 100, y: 100 }, 50, 200, 200), { x: 0, y: 0, size: 250 }); // 動画のほうが小さい
+});
+
+// ---------- 動きのあったコマ ----------
+test('shrink keeps the colours and softens the picture a little', () => {
+  const rgba = new Uint8ClampedArray(SMALL * SMALL * 4);
+  const at = (x, y) => (y * SMALL + x) * 4;
+  rgba.set([160, 80, 0, 255], at(10, 10));
+  const s = shrink(rgba), px = (x, y) => [...s.slice((y * SMALL + x) * 3, (y * SMALL + x) * 3 + 3)];
+  assert.deepEqual(px(10, 10), [40, 20, 0]);
+  assert.deepEqual(px(11, 10), [20, 10, 0]);
+  assert.deepEqual(px(11, 11), [10, 5, 0]);
+  assert.deepEqual(px(13, 10), [0, 0, 0]);
+});
+
+test('a ball that is there for one frame counts as motion', () => {
+  assert.ok(motion(pic(), pic(disc(0.4, -0.5, 0.12)), pic()) > 30);
+  assert.ok(motion(null, pic(disc(0.4, -0.5, 0.12)), pic()) > 30); // 最初のコマ
+  assert.ok(motion(pic(), pic(disc(0.4, -0.5, 0.12)), undefined) > 30); // 最後のコマ
+});
+
+test('a still picture, a change of light and something that stays are no motion', () => {
+  const ball = disc(0.4, -0.5, 0.12), lighter = pic((x, y) => wall(x, y) + 30);
+  assert.ok(motion(pic(), pic(), pic()) < 1);
+  assert.ok(motion(pic(), lighter, pic()) < 12);
+  assert.ok(motion(pic(ball), pic(ball), pic()) < 1);
+  assert.equal(motion(null, pic(), undefined), 0);
+});
+
+test('at most a quarter of the frames of the last 20 seconds are chosen', () => {
+  const choose = createChooser(3);
+  assert.equal(choose(12), false);
+  assert.deepEqual([20, 30, 25].map(choose), [true, true, true]); // 始まってすぐは、比べる相手が少ない
+  let n = 0;
+  for (let i = 0; i < 300; i++) if (choose(13 + ((i * 37) % 101))) n++; // ずっと動いている映像
+  assert.ok(n > 60 && n < 90, `${n}`);
+});
+
+test('a ball after a quiet time is always chosen', () => {
+  const choose = createChooser(3);
+  for (let i = 0; i < 100; i++) assert.equal(choose(3), false);
+  assert.equal(choose(15), true);
+});
+
+// ---------- ネットの揺れ ----------
+test('a net that moved gives a high value, a still one gives none', () => {
+  assert.ok(netSway(pic(net), pic(), pic(), []) > 0.8);
+  assert.ok(netSway(pic(), pic(), pic(), []) < 0.01);
+  assert.ok(netSway(pic(net), pic(net), pic(), []) < 0.01); // 1秒前から同じなら、揺れではない
+});
+
+test('the ball itself is not the net moving', () => {
+  const p = pic(disc(0.05, 0.3, 0.12));
+  assert.ok(netSway(p, pic(), pic(), []) > 0.1);
+  assert.ok(netSway(p, pic(), pic(), [[0.05, 0.3, 0.6]]) < 0.02);
+  assert.ok(netSway(p, pic(), pic(), [[0.05, 0.3, 0.2]]) > 0.1); // 自信のないボールは、除かない
+});
+
+test('what is left beside the ball is measured by itself', () => {
+  const half = netSway(pic(net), pic(), pic(), [[0, 0.2, 0.9]]);
+  assert.ok(half > 0.8, `${half}`);
+});
+
+test('a camera that moved a little is not the net moving', () => {
+  assert.ok(netSway(pic(() => null, 3), pic(), pic(), []) < 0.02);
+});
+
+// ---------- コマを順に見ていく ----------
+// pics：コマごとの小さい絵。look に呼ばれたコマを calls に残す
+async function run(pics, { fps = 3, found = () => [], balls = {} } = {}) {
+  const calls = [], frames = pics.map((_, i) => (balls[i] ? { balls: balls[i] } : {}));
+  const watch = watchRim({ fps });
+  for (let i = 0; i < pics.length; i++) await watch.add({ frame: frames[i], small: pics[i], rim: { x: 500, y: 300 }, m: 50, look: async () => { calls.push(i); return found(i); } });
+  await watch.finish();
+  return { calls, frames };
+}
+
+test('only the frame with the ball is looked at again, and what was found is kept', async () => {
+  const still = pic(), pics = Array.from({ length: 12 }, () => still);
+  pics[5] = pic(disc(0.4, -0.5, 0.12));
+  const { calls, frames } = await run(pics, { found: () => [[520, 275, 0.8]] });
+  assert.deepEqual(calls, [5]);
+  assert.deepEqual(frames[5].rb, [[520, 275, 0.8]]);
+  assert.deepEqual(frames.filter((f) => f.rb).length, 1);
+});
+
+test('nothing is stored for a frame where the second look found nothing', async () => {
+  const pics = [pic(), pic(), pic(disc(0, -0.5, 0.12)), pic(), pic()];
+  const { calls, frames } = await run(pics);
+  assert.deepEqual(calls, [2]);
+  assert.deepEqual(frames, [{}, {}, {}, {}, {}]);
+});
+
+test('the first and the last frame are looked at too', async () => {
+  const b = pic(disc(0.4, -0.5, 0.12));
+  assert.deepEqual((await run([b, pic(), pic(), pic()])).calls, [0]);
+  assert.deepEqual((await run([pic(), pic(), pic(), b])).calls, [3]);
+  assert.deepEqual((await run([b])).calls, []); // 1枚だけでは、動きは分からない
+});
+
+test('the net value is stored where the net moved, also near the end of the video', async () => {
+  const still = pic(), pics = Array.from({ length: 10 }, () => still);
+  pics[4] = pics[8] = pic(net);
+  const { frames } = await run(pics);
+  assert.deepEqual(frames.map((f) => (f.net > 0.5 ? 1 : f.net == null ? 0 : -1)), [0, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
+});
+
+test('a ball seen in the whole picture or only in the second look is not the net moving', async () => {
+  const still = pic(), ball = pic(disc(0.05, 0.3, 0.12)), pics = [still, still, still, still, ball, still, still, still, still];
+  const at = [500 + 0.05 * 50, 300 + 0.3 * 50, 0.6];
+  assert.ok((await run(pics)).frames[4].net > 0.1);
+  assert.equal((await run(pics, { balls: { 4: [at] } })).frames[4].net, undefined);
+  assert.equal((await run(pics, { found: () => [at] })).frames[4].net, undefined);
+});
