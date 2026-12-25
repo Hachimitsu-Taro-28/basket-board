@@ -6,8 +6,8 @@ import { buildPossession, ballStats } from '../src/possession.js';
 const FPS = 3;
 // script：選手 → { team, from, to, have:{コマ:値}, shot:{}, edit:{コマ:true/false} }。選手は x が100ずつ離れて立つ
 // listed：シュートの一覧 [{ who: 選手（いなければ、だれか分からない）, at: 放したコマ（小数も）, hit: 届いたコマ }]
-function make(n, script, balls = {}, listed = null) {
-  const frames = Array.from({ length: n }, (_, i) => ({ t: i / FPS, dets: [], balls: balls[i] || [] }));
+function make(n, script, balls = {}, listed = null, fps = FPS) {
+  const frames = Array.from({ length: n }, (_, i) => ({ t: i / fps, dets: [], balls: balls[i] || [] }));
   const edits = {};
   const chains = Object.entries(script).map(([label, s], k) => {
     const pts = [];
@@ -15,16 +15,16 @@ function make(n, script, balls = {}, listed = null) {
       const di = frames[i].dets.length;
       frames[i].dets.push({ b: [k * 100, 0, k * 100 + 40, 100], s: 0.9, h: s.have?.[i], j: s.shot?.[i] });
       const key = `${i}:${di}`;
-      pts.push({ key, t: i / FPS, x: k, y: 5 });
+      pts.push({ key, t: i / fps, x: k, y: 5 });
       if (s.edit && i in s.edit) edits[key] = { ball: s.edit[i] };
     }
     return { team: s.team ?? 'a', label, pts, sx: pts.map((p) => p.x), sy: pts.map((p) => p.y), start: pts[0].t, end: pts[pts.length - 1].t };
   });
   const shots = listed && listed.map(({ who, at, hit }) => {
     const chain = chains.find((c) => c.label === who) ?? null;
-    return { chain, team: chain && chain.team, by: chain && chain.pts.find((p) => p.key.startsWith(`${Math.floor(at)}:`)).key, t: at / FPS, hit: hit / FPS };
+    return { chain, team: chain && chain.team, by: chain && chain.pts.find((p) => p.key.startsWith(`${Math.floor(at)}:`)).key, t: at / fps, hit: hit / fps };
   });
-  return buildPossession({ hoops: true, fps: FPS, frames }, { chains, visible: () => true }, edits, shots);
+  return buildPossession({ hoops: true, fps, frames }, { chains, visible: () => true }, edits, shots);
 }
 const runs = (p) => p.runs.map((r) => [r.chain.label, Math.round(r.t0 * FPS), Math.round(r.t1 * FPS), ...(r.shot ? ['shot'] : [])]);
 const passes = (p) => p.passes.map((q) => `${q.from.label}>${q.to.label}`);
@@ -47,9 +47,9 @@ test('a quick touch seen clearly in one frame counts as two passes', () => {
   assert.deepEqual(passes(make(12, { A: { have: { 0: 0.9, 1: 0.9 } }, B: { have: { 4: 0.87 } }, C: { have: { 6: 0.9, 7: 0.9 } } })), ['A>B', 'B>C']);
 });
 
-test('after more than 3 seconds without a hint it is unknown, and no pass is counted', () => {
-  const p = make(30, { A: { have: { 0: 0.9 } }, B: { have: { 15: 0.9 } } });
-  assert.deepEqual(runs(p), [['A', 0, 3], ['B', 15, 18]]);
+test('after more than 2.5 seconds without a hint it is unknown, and no pass is counted', () => {
+  const p = make(30, { A: { have: { 0: 0.9 } }, B: { have: { 8: 0.9 } } });
+  assert.deepEqual(runs(p), [['A', 0, 3], ['B', 8, 11]]);
   assert.deepEqual(passes(p), []);
 });
 
@@ -80,6 +80,40 @@ test('a ball seen right at a player is a hint', () => {
   assert.deepEqual(runs(make(9, { A: {}, B: {} }, { 2: [[120, 50, 0.8]], 3: [[120, 50, 0.8]] })).map((r) => r[0]), ['B']);
 });
 
+// ---------- 弱い手がかり ----------
+test('a weak hint is enough when nothing speaks against it, but one near the noise is not', () => {
+  assert.deepEqual(runs(make(9, { A: { have: { 2: 0.25 } }, B: {} })), [['A', 2, 5]]);
+  assert.deepEqual(runs(make(9, { A: { have: { 2: 0.17 } }, B: {} })), []);
+});
+
+test('a faint ball counts at the chest, not at the feet', () => {
+  assert.deepEqual(runs(make(9, { A: {}, B: {} }, { 2: [[120, 30, 0.25]] })), [['B', 2, 5]]);
+  assert.deepEqual(runs(make(9, { A: {}, B: {} }, { 2: [[120, 90, 0.25]] })), []);
+  assert.deepEqual(runs(make(9, { A: {}, B: {} }, { 2: [[120, 90, 0.7]] })), [['B', 2, 5]]);
+});
+
+test('a ball clearly seen away from everyone ends the hold, and the pass still counts', () => {
+  const p = make(12, { A: { have: { 0: 0.9, 1: 0.9 } }, B: { have: { 7: 0.9 } } }, { 4: [[70, -60, 0.8]], 5: [[80, -60, 0.8]] });
+  assert.deepEqual(runs(p), [['A', 0, 4], ['B', 7, 10]]);
+  assert.deepEqual(passes(p), ['A>B']);
+});
+
+test('a ball that is always seen at the same spot is something else', () => {
+  const still = Object.fromEntries(Array.from({ length: 20 }, (_, i) => [i * 2, [[120 + (i % 3), 50, 0.9]]]));
+  assert.deepEqual(runs(make(40, { A: {}, B: {} }, still)), []);
+});
+
+test('when two people look the same, the ball stays with the team that had it', () => {
+  const p = make(12, { A: { have: { 0: 0.9, 1: 0.9 } }, C: { team: 'b', have: { 5: 0.9 } }, B: { have: { 5: 0.9 } } });
+  assert.deepEqual(runs(p).map((r) => r[0]), ['A', 'B']);
+});
+
+test('looking more often does not make a short mistake stronger', () => {
+  const script = { A: { have: { 0: 0.9, 1: 0.9, 8: 0.9, 9: 0.9 } }, B: { have: { 4: 0.9, 5: 0.9 } } };
+  assert.deepEqual(make(12, script).runs.map((r) => r.chain.label), ['A', 'B', 'A']);
+  assert.deepEqual(make(12, script, {}, null, 6).runs.map((r) => r.chain.label), ['A']);
+});
+
 test('a manual fix beats the AI, both on and off', () => {
   const ai = { A: { have: { 0: 0.9, 3: 0.9, 4: 0.9 } }, B: {} };
   assert.deepEqual(runs(make(9, { ...ai, B: { edit: { 3: true } } })).map((r) => r[0]), ['A', 'B']);
@@ -87,7 +121,7 @@ test('a manual fix beats the AI, both on and off', () => {
 });
 
 test('the hold stops when the player is lost from view for good', () => {
-  assert.deepEqual(runs(make(18, { A: { have: { 0: 0.9 }, to: 1 }, B: { have: { 8: 0.9 } } })), [['A', 0, 4], ['B', 8, 11]]);
+  assert.deepEqual(runs(make(18, { A: { have: { 0: 0.9 }, to: 1 }, B: { have: { 7: 0.9 } } })), [['A', 0, 4], ['B', 7, 10]]);
 });
 
 test('holderAt tells who has the ball at a time', () => {
