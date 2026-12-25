@@ -69,7 +69,7 @@ test('a player found again just after another left takes that number, not a sixt
 });
 
 // ---------- 重なったときに、印が入れ替わらない ----------
-// 選手ごとの道筋（コマ → {x, y（メートル）, c, c2 …}。見えないコマは null）から、解析結果を作る。keys[i] は i 人目の枠
+// 選手ごとの道筋（コマ → {x, y（メートル）, tall（枠の高さ）, c, c2 …}。見えないコマは null）から、解析結果を作る。keys[i] は i 人目の枠
 const WHITE = [92, 0, 3], BLACK = [15, 0, 0];
 function scene(people, n) {
   const keys = people.map(() => []);
@@ -78,9 +78,9 @@ function scene(people, n) {
     people.forEach((path, i) => {
       const p = path(fi);
       if (!p) return;
-      const { x, y, c = RED, ...rest } = p;
+      const { x, y, c = RED, tall = 100, ...rest } = p;
       keys[i].push(`${fi}:${dets.length}`);
-      dets.push({ b: [x * 100 - 20, y * 100 - 100, x * 100 + 20, y * 100], s: 0.9, c, ...rest });
+      dets.push({ b: [x * 100 - 20, y * 100 - tall, x * 100 + 20, y * 100], s: 0.9, c, ...rest });
     });
     return { t: fi / 3, dets };
   });
@@ -396,4 +396,60 @@ test('someone who never enters the court has no number to swap', () => {
   const tr = buildTracks(result, calibration, teams, {}), bench = tr.keyToChain.get(keys[1][0]);
   assert.equal(bench.label, null);
   assert.deepEqual(tr.numbersBefore(bench, 3), []);
+});
+
+test('someone waiting beside the court who steps on the line for a moment takes no number', () => {
+  const { result, keys } = scene([
+    () => ({ x: 4, y: 5 }),
+    (f) => ({ x: f === 9 || f === 10 ? 15.3 : 16, y: 5 }), // 線のすぐ外で待っている人
+    (f) => (f < 15 ? null : { x: 9, y: 9 }), // あとからコートに入った選手
+  ], 36);
+  const tr = buildTracks(result, calibration, teams, {}), label = (i) => tr.keyToChain.get(keys[i].find(Boolean)).label;
+  assert.deepEqual([label(0), label(1), label(2)], [1, null, 2]);
+});
+
+test('a player who first throws the ball in from outside has a number', () => {
+  const { result, keys } = scene([() => ({ x: 4, y: 5 }), (f) => ({ x: f < 20 ? 15.8 : 15.8 - (f - 20) * 0.5, y: 5 })], 30);
+  const tr = buildTracks(result, calibration, teams, {});
+  assert.equal(tr.keyToChain.get(keys[1][0]).label, 2);
+});
+
+// ---------- 長い動画でも、同じ人に同じ番号 ----------
+// 手前に立って、path の人の服をかくす青い人（hiding：かくしているコマか。ほかのときは離れて立つ）
+const inFront = (path, hiding) => (f) => { const p = path(f); return p && hiding(f) ? { x: p.x + 0.05, y: p.y + 0.25, c: BLUE, c2: BLUE } : { x: 13, y: 12, c: BLUE, c2: BLUE }; };
+
+test('a swap in a crowd is noticed from the clothes seen long before and after it', () => {
+  // 40〜60コマ目は、2人とも相手の陰で服が見えない。その真ん中で近づいて、来た方へ戻る（動きだけなら、すれ違ったように見える）
+  const back = (x0, dir, c2) => (f) => ({ x: x0 + dir * 0.5 * Math.max(0, 4 - Math.abs(f - 50)), y: 5, c2 }), crowd = (f) => f >= 40 && f <= 60;
+  const left = back(3, 1, WHITE), right = back(7, -1, BLACK);
+  const { result, keys } = scene([(f) => (f === 50 ? null : left(f)), right, inFront(left, crowd), inFront(right, crowd)], 100);
+  const tr = buildTracks(result, calibration, teams, {});
+  assert.deepEqual(keys.slice(0, 2).map((k) => marks(tr, k).length), [1, 1]);
+});
+
+test('teammates in the same clothes who meet and turn back are told apart by their height', () => {
+  const back = (x0, dir, tall) => (f) => ({ x: x0 + dir * 0.5 * Math.max(0, 4 - Math.abs(f - 50)), y: 5, tall: tall * (1 + 0.04 * Math.sin(f * 2.4)) }); // 姿勢で、見える高さは少し変わる
+  const left = back(3, 1, 96), right = back(7, -1, 104);
+  const { result, keys } = scene([(f) => (f === 50 ? null : left(f)), right], 100);
+  const tr = buildTracks(result, calibration, teams, {});
+  assert.deepEqual(keys.map((k) => marks(tr, k).length), [1, 1]);
+});
+
+test('a player who comes back after a few seconds takes the old number, not one unused for a long time', () => {
+  const { result, keys } = scene([
+    () => ({ x: 2, y: 2 }),
+    (f) => (f < 180 || f >= 195 ? { x: f < 180 ? 12 : 10, y: 9 } : null), // 赤2：5秒間見えず、2m先でまた見つかる
+    (f) => (f < 6 ? { x: 9.8, y: 9.4 } : null), // 赤3：はじめの2秒だけ、その近くにいた
+  ], 230);
+  const tr = buildTracks(result, calibration, teams, {});
+  assert.deepEqual(marks(tr, keys[1]), ['a2']);
+});
+
+test('two swaps a few seconds apart are put right together', () => {
+  // 60コマ目と75コマ目に近づいて、2回とも来た方へ戻る。片方だけ直すと前後の長い時間と食い違うので、間をまとめて直さないといけない
+  const near = (f) => Math.max(0, 4 - Math.min(Math.abs(f - 60), Math.abs(f - 75)));
+  const back = (x0, dir, c2, blink) => (f) => (blink.includes(f) ? null : { x: x0 + dir * 0.5 * near(f), y: 5, c2 });
+  const { result, keys } = scene([back(3, 1, WHITE, []), back(7, -1, BLACK, [60, 75])], 135);
+  const tr = buildTracks(result, calibration, teams, {});
+  assert.deepEqual(keys.map((k) => marks(tr, k).length), [1, 1]);
 });

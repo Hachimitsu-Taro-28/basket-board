@@ -13,7 +13,10 @@ const UNSURE = 0.5; // チームのはっきり度がこれより小さい人は
 const BOARD_MARGIN = 0.4; // 作戦盤に出すのは、コートの線からこの距離（m）の内側にいるとき
 const insideCourt = (x, y, m = BOARD_MARGIN) => x >= -m && x <= 15 + m && y >= -m && y <= 14 + m;
 const HOLD_GAP_SEC = 1.0; // 見失っている間も作戦盤にマーカーを残すのは、この時間までの途切れ
-const NEW_NUMBER = 3; // 番号を付けるとき、前にその番号だった人がこの速さ（m/秒）以内で来られるなら、まだ使っていない番号より先に選ぶ
+// 見失った人がまた見つかったとき、だれの番号に戻すか：前にその番号だった人が、ゆっくり来られて、いなくなったばかりであるほど選ぶ
+const COME_BACK = 3; // これより速く（m/秒）動かないと来られないなら、別の人とみて、まだ使っていない番号にする
+const GONE_SEC = 30; // 何秒もいなかった番号は、だんだん選びにくくする
+const ENTERED = 0.1; // 見えていた間のこの割合より長くコートの中にいた人だけを、選手とみて番号を付ける（外で待っていて、線を少し踏んだだけの人には付けない）
 const MIN_SHOW_SEC = 0.6; // これより短くしか見つからなかった人は、見間違いとして出さない
 
 // 手直しした枠が3分の1以上あれば、その人への手直しとして従う
@@ -106,15 +109,15 @@ export function buildTracks(result, calibration, teams, edits) {
   const minPts = Math.max(3, Math.round(MIN_SHOW_SEC * fps));
   for (const c of chains) {
     c.edited = c.pts.some((p) => p.hasEdit);
-    c.everInside = c.pts.some((p) => insideCourt(p.x, p.y));
+    c.entered = c.pts.filter((p) => insideCourt(p.x, p.y)).length >= ENTERED * c.pts.length;
   }
   // とても短くしか見つからなかった人は見間違いとして出さない
   const visible = (c) => c.edited || c.pts.length >= minPts;
 
   // ---------- 2. 番号を付ける（同じ時間に重ならない範囲で、小さい番号から使い回す）----------
   for (const team of ['a', 'b', 'none']) {
-    // 一度もコートに入らない人（ベンチ・係など）には番号を付けない
-    const list = chains.filter((c) => c.team === team && visible(c) && (c.everInside || c.edited));
+    // コートの外にいる人（ベンチ・待っている人・係など）には番号を付けない
+    const list = chains.filter((c) => c.team === team && visible(c) && (c.entered || c.edited));
     const overlaps = (a, b) => a.start <= b.end + 0.5 && a.end >= b.start - 0.5;
     // 同じ時間に同じ番号が2人いたら、短いほうの番号を付け直す（手直しでつながり方が変わったとき用）
     const kept = [];
@@ -126,15 +129,15 @@ export function buildTracks(result, calibration, teams, edits) {
     for (const c of list) {
       if (c.label != null) continue;
       const busy = (n, margin) => list.some((o) => o !== c && o.label === n && o.start <= c.end + margin && o.end >= c.start - margin);
-      // 前にその番号だった人が、ここで見つかるまでに動いた速さ（m/秒）。遅いほど、同じ人が見つかり直したとみてよい
-      const speed = (n) => {
+      // 前にその番号だった人では、なさそうな度合い（まだ使っていない番号は1）
+      const doubt = (n) => {
         const before = list.filter((o) => o.label === n && o.end < c.start).sort((p, q) => q.end - p.end)[0];
-        if (!before) return NEW_NUMBER;
-        const a = before.pts[before.pts.length - 1], b = c.pts[0];
-        return Math.hypot(b.x - a.x, b.y - a.y) / (b.t - a.t);
+        if (!before) return 1;
+        const a = before.pts[before.pts.length - 1], b = c.pts[0], gap = b.t - a.t;
+        return Math.hypot(b.x - a.x, b.y - a.y) / gap / COME_BACK + Math.min(gap / GONE_SEC, 0.9);
       };
       // 同じ番号が続けて別の人に付くと紛らわしいので、0.5秒あける。それで空きがなければ、あけずに使い回す
-      const free = (margin) => [1, 2, 3, 4, 5].filter((n) => !busy(n, margin)).sort((p, q) => speed(p) - speed(q) || p - q)[0];
+      const free = (margin) => [1, 2, 3, 4, 5].filter((n) => !busy(n, margin)).sort((p, q) => doubt(p) - doubt(q) || p - q)[0];
       c.label = free(0.5) ?? free(0);
       if (c.label == null) for (c.label = TEAM_SIZE + 1; busy(c.label, 0);) c.label++;
     }

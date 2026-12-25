@@ -7,7 +7,7 @@
 // 1. 1コマずつ、全員の合計がいちばん小さくなる組み合わせでつなぐ（最初の答え）
 // 2. 2人の「ここから先」か「この間だけ」を入れ替えて合計が下がるなら入れ替える。下がらなくなるまで続ける
 // 3. 確実にどちらのチームか分かった人の服の色を見本に足し、2 をもう一度（影や照明で色が違って見える人のため）
-// 4. 同じチームでも人によって違う、上着とパンツの色を手がかりに足し、2 をもう一度
+// 4. 同じチームでも人によって違う、見た目（上着とパンツの色・背の高さ）を手がかりに足し、2 をもう一度
 //
 // 手直しはここでは使わない。1人直しただけで、ほかの人の印まで変わらないようにするため。
 import { packPalette, paletteSim } from './colors.js';
@@ -25,7 +25,10 @@ const APPEAR = 8; // コートの途中で急に現れる・消える
 const APPEAR_EDGE = 2; // コートや画面の端で現れる・消える
 const TEAM = 2.5; // 服の色とチームの食い違い
 const REF = 1.2; // AIが審判と見分けた人を選手とする・見分けていない人を無効とする
-const LOOK = 0.035; // 上着やパンツの色が違う2つの枠を同じ人とする（1組ごと）
+const LOOK = [ // 見た目が違う2つの枠を同じ人とする（1組ごと）。時間が離れた組ほど軽くする（sec 秒ごとに約3分の1）
+  { weight: 0.95, sec: 1.5 }, // すぐ前後の見た目。同じ場所・同じ明るさで比べられるので、1組を重く見る
+  { weight: 0.027, sec: 40 }, // 長い間の見た目。1組は軽くても、たくさん集まると確かになる（混み合いで服が見えない間も越えられる）
+];
 const NEAR_NOW = 1; // 手直しで入れ替える所を探すとき、いまから離れる（1秒ごと）
 
 const REACH = 2; // 次に見つかるまでに動ける距離は、足元のぶれ（m）と
@@ -33,8 +36,10 @@ const RUN = 6; // 走る速さ（m/秒）の分まで
 const MAX_LOST_SEC = 4; // これより長く見失ったら、つながない
 const SWAP_SEC = 2; // 「この間だけ」入れ替えるのを試す長さ
 const CHUNK_SEC = 15; // 先に整える区切りの長さ
-const LOOK_SEC = 3; // 上着やパンツの色を比べるのは、この時間の中の枠どうし（離れた場所では照明が違うため）
-const LOOK_MAX = 6; // 上着やパンツの色で変わる点数の、およその上限（これより悪い入れ替えは調べない）
+const LEARN_SEC = 7; // 見た目で見分けられるかは、この時間の中の枠どうしで調べる（長いと、入れ替わったままの所が混ざりやすい）
+const LOOK_MAX = 6; // 見た目で変わる点数の、およその上限（これより悪い入れ替えは調べない）
+const DOORS = 40; // 離れた2つの出会いの間を入れ替える手で、調べる出会いの数（多いと遅くなる）
+const TALL_STEP = 0.03; // 背の高さの目盛りの幅（割合。約5cm）
 const COLOR_FAR = 32; // 色の違い（0〜40）がこれより大きければ、似ていないとみなす
 const TRACK_MARGIN = 2.5; // コートの外側この距離（m）までの人は追う（スローインの選手など）
 
@@ -72,7 +77,7 @@ function link(people, teams, s) {
     judgeTeams(all, samples);
     tracks = improve(tracks, s);
   }
-  s.look = learnLook(tracks, all, s.fps);
+  s.look = learnLook(tracks, all, s);
   if (s.look) tracks = improve(tracks, s);
   return tracks.map((pts) => ({ pts, ...teamOf(pts) }));
 }
@@ -94,6 +99,7 @@ function findPeople({ frames, videoW = Infinity }, { videoToCourt }) {
         fi, di, key: `${fi}:${di}`, t: f.t, x: p.x, y: p.y, box: det.b, s: det.s || 0, r: !!det.r,
         xx: ux * ux + vx * vx, xy: ux * uy + vx * vy, yy: uy * uy + vy * vy,
         size: Math.log(h) / SIZE,
+        tall: Math.log(h / Math.abs(p.w || 1)), // 遠近を直した背の高さ（w は足元の、カメラからの近さ）
         edge: p.x < -1 || p.x > 16 || p.y < -1 || p.y > 14.5 || x0 <= 4 || x1 >= videoW - 4,
         cover: coverOf(det.b, f.dets),
         lost: new Map(),
@@ -393,7 +399,7 @@ function bestSwap(A, B, s, f0, f1) {
     if (x === na && y === nb) break;
     if (x > 0 && y < nb && !canReach(a[x - 1], b[y])) continue;
     if (y > 0 && x < na && !canReach(b[y - 1], a[x])) continue;
-    const c = (cuts[count] ||= { f: 0, x: 0, y: 0, a: 0, b: 0, most: 0, rest: 0 });
+    const c = (cuts[count] ||= { f: 0, x: 0, y: 0, a: 0, b: 0, most: 0, rest: 0, looked: false });
     count++;
     c.f = f; c.x = x; c.y = y;
     // a：A の前半の次に B が来る点数、b：その逆
@@ -402,6 +408,7 @@ function bestSwap(A, B, s, f0, f1) {
     // most：この切れ目での動きの点数の得は、多くてもこれだけ。rest：そこから引く、継ぎ目の次のつながりの点数（必要になったら計算する）
     c.most = body - A.before(x) - A.after(x) - B.before(y) - B.after(y) - c.a - c.b;
     c.rest = -1;
+    c.looked = false; // 見た目の点数も、必要になったら計算する
   }
   const moveGain = (c) => {
     if (c.rest < 0) {
@@ -414,23 +421,34 @@ function bestSwap(A, B, s, f0, f1) {
 
   const reach = SWAP_SEC * s.fps;
   let gain = 0.01, best = null;
-  const consider = (g, x, y, x2, y2) => {
-    if (look && g + slack > gain) g += look.gain(A, B, x, y, x2, y2);
-    if (g > gain) { gain = g; best = { x, y, x2, y2 }; }
+  // 切れ目 u から w まで（w がなければ、u から先ぜんぶ）を入れ替える手。g は見た目を除いた得
+  const consider = (g, u, w, room = slack) => {
+    if (look && g + room > gain) g += look.gain(A, B, u, w);
+    if (g > gain) { gain = g; best = { x: u.x, y: u.y, x2: w ? w.x : na, y2: w ? w.y : nb }; }
   };
+  // 離れた2つの出会いで入れ替わっていた間を、まとめて元に戻す（片方だけ直すと、かえって見た目が食い違うため）
+  const doors = look ? meetings(count, moveGain, slack) : [];
+  doors.forEach((u, i) => {
+    for (const w of doors.slice(i + 1)) {
+      if (w.f - u.f <= reach || w.x - u.x < 2 || w.y - u.y < 2) continue;
+      const d0 = b0[w.y] - b0[u.y] - a0[w.x] + a0[u.x], d1 = b1[w.y] - b1[u.y] - a1[w.x] + a1[u.x], d2 = b2[w.y] - b2[u.y] - a2[w.x] + a2[u.x];
+      const g = team - TEAM * (min3(ta0 + d0, ta1 + d1, ta2 + d2) + min3(tb0 - d0, tb1 - d1, tb2 - d2));
+      consider(g + moveGain(u) + moveGain(w), u, w, 2 * slack); // 切れ目が2つなので、動きの損も2つ分まで
+    }
+  });
   for (let i = 0; i < count; i++) {
     const u = cuts[i], { x, y } = u;
     const d0 = b0[y] - a0[x], d1 = b1[y] - a1[x], d2 = b2[y] - a2[x];
     // ここから先を入れ替える
     const g = team - TEAM * (min3(tb0 - d0, tb1 - d1, tb2 - d2) + min3(ta0 + d0, ta1 + d1, ta2 + d2));
-    if (g + u.most + slack > gain) consider(g + moveGain(u), x, y, na, nb);
+    if (g + u.most + slack > gain) consider(g + moveGain(u), u, null);
     // w までの間だけ入れ替える
     for (let j = i + 1; j < count && cuts[j].f - u.f <= reach; j++) {
       const w = cuts[j], x2 = w.x, y2 = w.y, ma = x2 - x, mb = y2 - y;
       const m0 = b0[y2] - a0[x2] - d0, m1 = b1[y2] - a1[x2] - d1, m2 = b2[y2] - a2[x2] - d2;
       const g2 = team - TEAM * (min3(ta0 + m0, ta1 + m1, ta2 + m2) + min3(tb0 - m0, tb1 - m1, tb2 - m2));
       if (ma > 1 && mb > 1) { // 間が2つ以上あれば、両端の切れ目の得を足すだけでよい
-        if (g2 + u.most + w.most + slack > gain) consider(g2 + moveGain(u) + moveGain(w), x, y, x2, y2);
+        if (g2 + u.most + w.most + slack > gain) consider(g2 + moveGain(u) + moveGain(w), u, w);
       } else {
         const now = body - A.before(x) - A.after(x2) - B.before(y) - B.after(y2);
         const limit = g2 + now + slack - gain, restB = ma ? u.b : 0; // 新しい点数がこれ以上なら、得にならない
@@ -438,11 +456,26 @@ function bestSwap(A, B, s, f0, f1) {
         const ca = bridge(A, x, B, y, y2, x2, u.a, w.b, limit - restB, s);
         if (ca + restB >= limit) continue;
         const cb = bridge(B, y, A, x, x2, y2, u.b, w.a, limit - ca, s);
-        if (ca + cb < limit) consider(g2 + now - ca - cb, x, y, x2, y2);
+        if (ca + cb < limit) consider(g2 + now - ca - cb, u, w);
       }
     }
   }
   return best && { ...best, gain, A, B };
+}
+
+// 切れ目（cuts の先頭 count 個）を、続いているコマ（＝1回の出会い）ごとに、動きがいちばん自然な1つにしぼる
+function meetings(count, moveGain, slack) {
+  const best = [];
+  let last = -Infinity;
+  for (let i = 0; i < count; i++) {
+    const c = cuts[i];
+    if (c.most <= -slack || moveGain(c) <= -slack) continue;
+    if (c.f - last > 1) best.push(c);
+    else if (moveGain(c) > moveGain(best[best.length - 1])) best[best.length - 1] = c;
+    last = c.f;
+  }
+  if (best.length <= DOORS) return best;
+  return best.sort((p, q) => moveGain(q) - moveGain(p)).slice(0, DOORS).sort((p, q) => p.f - q.f);
 }
 
 // 入れ替えるたびに動画全体を見直すと、長い動画でとても遅くなる。
@@ -480,24 +513,34 @@ function swapAll(tracks, s, f0, f1) {
   return tracks;
 }
 
-// ---------- 4. 同じチームの中での、服の色の違い ----------
-// 上着とパンツのそれぞれで、同じ人の枠どうしと、同じチームの別の人の枠どうしの、色の近さがどれだけ違うかを調べ、
-// 違いが大きい動画ほど強い手がかりにする（どちらもみんな同じ色なら使わない → null）
-function learnLook(tracks, all, fps) {
+// ---------- 4. 同じチームの中での、見た目の違い ----------
+// 上着の色・パンツの色・背の高さのそれぞれで、同じ人の枠どうしと、同じチームの別の人の枠どうしの近さがどれだけ違うかを調べ、
+// 違いが大きい動画ほど強い手がかりにする（どれも、みんな同じなら使わない → null）
+function learnLook(tracks, all, s) {
   const seen = all.filter((d) => d.cover < 0.25);
   const players = tracks.filter((pts) => pts.length >= 4).map((pts) => ({ team: teamOf(pts).team, pts })).filter((p) => p.team !== 'ref');
-  const parts = ['torso', 'shorts'].map((part) => partLook(part, seen, players)).filter(Boolean);
-  // 上着とパンツを1つの数字の列につなぐ。違いが大きいほうが強く効くように、強さの分だけ伸ばしておく
+  const parts = [colorLooks(seen, 'torso'), colorLooks(seen, 'shorts'), heightLooks(seen)].map((looks) => weigh(looks, players)).filter(Boolean);
+  // 1つの数字の列につなぐ。違いが大きいものほど強く効くように、強さの分だけ伸ばしておく
   for (const d of all) d.look = null;
   for (const d of seen) {
     if (parts.every(({ looks }) => looks.has(d))) d.look = Float64Array.from(parts.flatMap(({ looks, weight }) => looks.get(d).map((v) => v * Math.sqrt(weight))));
   }
-  return parts.length ? lookScore(parts.reduce((n, p) => n + p.size, 0), parts.reduce((n, p) => n + p.weight * p.middle, 0), fps) : null;
+  const size = seen.find((d) => d.look)?.look.length;
+  return size ? lookScore(size, parts.reduce((n, p) => n + p.weight * p.middle, 0), s) : null;
 }
 
-// part（torso＝上着・shorts＝パンツ）の色で、同じチームの人どうしを見分けられるか
-function partLook(part, seen, players) {
-  // 動画によく出てくる色を選び、「それぞれの色にどれだけ似ているか」の数字の列にする（足し算だけで比べられる）
+// 見た目を、足し算だけで比べられる数字の列（長さ1）にする → Map(枠 → 数字の列)
+function toLooks(seen, describe) {
+  const looks = new Map();
+  for (const d of seen) {
+    const v = describe(d) || [], n = Math.hypot(...v);
+    if (n > 1e-3) looks.set(d, v.map((q) => q / n));
+  }
+  return looks;
+}
+
+// part（torso＝上着・shorts＝パンツ）の色：動画によく出てくる色のそれぞれに、どれだけ似ているか
+function colorLooks(seen, part) {
   const bins = new Map();
   for (const d of seen) {
     for (const [l, a, b, w] of d[`${part}Colors`] || []) {
@@ -509,17 +552,22 @@ function partLook(part, seen, players) {
     }
   }
   const main = [...bins.values()].sort((p, q) => q[3] - p[3]).slice(0, 12).map(([l, a, b, w]) => packPalette([[l / w, a / w, b / w, 1]]));
-  const looks = new Map();
-  for (const d of seen) {
-    if (!d[part]) continue;
-    const v = main.map((m) => paletteSim(d[part], m)), n = Math.hypot(...v);
-    if (n > 1e-3) looks.set(d, v.map((q) => q / n));
-  }
+  return toLooks(seen, (d) => d[part] && main.map((m) => paletteSim(d[part], m)));
+}
 
+// 背の高さ：目盛りのそれぞれに、どれだけ近いか（かがむ・跳ぶなどで1コマごとには大きく変わるが、たくさん集まると見分けられる）
+function heightLooks(seen) {
+  const all = seen.map((d) => d.tall).sort((a, b) => a - b), at = (r) => all[Math.floor(all.length * r)], marks = [];
+  for (let v = at(0.03); v < at(0.97) + TALL_STEP; v += TALL_STEP) marks.push(v);
+  return toLooks(seen, (d) => marks.map((m) => Math.exp((((d.tall - m) / TALL_STEP) ** 2) / -2)));
+}
+
+// この見た目で、同じチームの人どうしを見分けられるか。weight は強さ、middle は同じ人らしさの境目（見分けられなければ null）
+function weigh(looks, players) {
   // 同じ人どうし・別の人どうしの近さの平均とばらつき
   const same = [0, 0, 0], other = [0, 0, 0];
   const add = (to, p, q) => {
-    if (Math.abs(p.t - q.t) < 0.6 || Math.abs(p.t - q.t) > LOOK_SEC) return;
+    if (Math.abs(p.t - q.t) < 0.6 || Math.abs(p.t - q.t) > LEARN_SEC) return;
     const u = looks.get(p), w = looks.get(q);
     let v = 0;
     for (let m = 0; m < u.length; m++) v += u[m] * w[m];
@@ -527,13 +575,13 @@ function partLook(part, seen, players) {
   };
   const known = players.map(({ team, pts }) => ({ team, pts: pts.filter((d) => looks.has(d)) }));
   known.forEach((P, i) => {
-    P.pts.forEach((p, k) => { for (let j = k + 1; j < P.pts.length && P.pts[j].t - p.t <= LOOK_SEC; j++) add(same, p, P.pts[j]); });
+    P.pts.forEach((p, k) => { for (let j = k + 1; j < P.pts.length && P.pts[j].t - p.t <= LEARN_SEC; j++) add(same, p, P.pts[j]); });
     for (const Q of known.slice(i + 1)) {
       if (Q.team !== P.team) continue;
       let k = 0;
       for (const p of P.pts) {
-        while (k < Q.pts.length && Q.pts[k].t < p.t - LOOK_SEC) k++;
-        for (let j = k; j < Q.pts.length && Q.pts[j].t <= p.t + LOOK_SEC; j++) add(other, p, Q.pts[j]);
+        while (k < Q.pts.length && Q.pts[k].t < p.t - LEARN_SEC) k++;
+        for (let j = k; j < Q.pts.length && Q.pts[j].t <= p.t + LEARN_SEC; j++) add(other, p, Q.pts[j]);
       }
     }
   });
@@ -541,43 +589,69 @@ function partLook(part, seen, players) {
   const [ms, mo] = [same, other].map(([n, v]) => v / n), middle = (ms + mo) / 2;
   if (ms <= mo) return null;
   const spread = (same[2] / same[0] - ms * ms + other[2] / other[0] - mo * mo) / 2;
-  return { looks, size: main.length, weight: Math.min((ms - mo) / (spread || 1e-9), 3 / (1 - middle + 1e-9)), middle };
+  return { looks, weight: Math.min((ms - mo) / (spread || 1e-9), 3 / (1 - middle + 1e-9)), middle };
 }
 
-function lookScore(M, middle, fps) {
-  const reach = Math.round(LOOK_SEC * fps); // 時刻は端数が出て「ちょうど3秒」の判定がぶれるので、コマ数で数える
-  // H の hs〜he と T の ts〜te の、LOOK_SEC 以内の枠どうしの近さ（同じ人らしいほど大きい）
-  function between(H, hs, he, T, ts, te) {
-    if (he <= hs) return 0;
-    const h = H.pts, V = H.looks, K = H.seen;
-    let sum = 0, pairs = 0, lo = he - 1;
-    if (te > ts) while (lo > hs && h[lo - 1].fi >= T.pts[ts].fi - reach) lo--;
-    for (let j = ts; j < te; j++) {
-      const { fi, look } = T.pts[j];
-      while (lo < he && h[lo].fi < fi - reach) lo++;
-      if (lo === he) break;
-      const n = K[he] - K[lo];
-      if (!look || !n) continue;
-      const p = he * M, q = lo * M;
-      for (let m = 0; m < M; m++) sum += look[m] * (V[p + m] - V[q + m]);
-      pairs += n;
+// 1人分のつなぎ方の中の、すべての枠の組の「同じ人らしさ」（時間が離れた組ほど軽くする）を足す。
+// 前からと後ろからの累計を持っておくと、どこで入れ替えても、累計どうしの掛け算だけで得が分かる
+function lookScore(size, middle, { fps, frames }) {
+  const N = size + 1; // 最後の1つは、見えていた枠の数
+  const spans = LOOK.map(({ weight, sec }) => ({
+    weight: weight / (fps * fps),
+    fade: Float64Array.from({ length: frames + 1 }, (_, n) => Math.exp(-n / (sec * fps))), // n コマ離れたときの重み
+  }));
+  // pts を first から step ずつ進みながら足していく。i 番目の枠までの累計（その枠の時刻での重み）は、at(i) 行目
+  function pile({ pts, n }, fade, first, step, at) {
+    const sums = new Float64Array((n + 1) * N);
+    for (let k = 0, i = first; k < n; k++, i += step) {
+      const { look, fi } = pts[i], to = at(i) * N;
+      if (k > 0) {
+        const old = fade[Math.abs(fi - pts[i - step].fi)], from = at(i - step) * N;
+        for (let m = 0; m < N; m++) sums[to + m] = old * sums[from + m];
+      }
+      if (!look) continue;
+      for (let m = 0; m < size; m++) sums[to + m] += look[m];
+      sums[to + size]++;
     }
-    return sum - middle * pairs;
+    return sums;
+  }
+  // 切れ目 c で A と B を分け、前側どうしの差（before）と後ろ側どうしの差（after）を、切れ目の時刻での重みで持っておく。掛けると、c から先を入れ替えたときの得（all）
+  function split(A, B, c) {
+    const { f, x, y } = c, length = spans.length * N;
+    if (c.before?.length !== length) { c.before = new Float64Array(length); c.after = new Float64Array(length); } // 前と同じ長さなら使い回す（動画が変わると、長さも変わる）
+    const { before, after } = c;
+    c.looked = true;
+    c.all = 0;
+    spans.forEach(({ weight, fade }, k) => {
+      const pa = A.past[k], pb = B.past[k], ra = A.rest[k], rb = B.rest[k], u = x * N, v = y * N;
+      const a = x > 0 ? fade[f - A.pts[x - 1].fi] : 0, b = y > 0 ? fade[f - B.pts[y - 1].fi] : 0;
+      const a2 = x < A.n ? fade[A.pts[x].fi - f] : 0, b2 = y < B.n ? fade[B.pts[y].fi - f] : 0;
+      for (let m = 0, i = k * N; m < N; m++, i++) {
+        before[i] = a * pa[u + m] - b * pb[v + m];
+        after[i] = (b2 * rb[v + m] - a2 * ra[u + m]) * weight * (m < size ? 1 : -middle);
+        c.all += before[i] * after[i];
+      }
+    });
   }
   return {
-    // 先頭からの累計を付ける
+    // 累計を付ける。past[k] の i 行目は先頭から i 個、rest[k] の i 行目は i 個目から後ろ
     sum(tr) {
-      const V = (tr.looks = new Float64Array((tr.n + 1) * M)), K = (tr.seen = new Float64Array(tr.n + 1));
-      tr.pts.forEach(({ look }, i) => {
-        K[i + 1] = K[i] + (look ? 1 : 0);
-        for (let m = 0; m < M; m++) V[(i + 1) * M + m] = V[i * M + m] + (look ? look[m] : 0);
-      });
+      tr.past = spans.map(({ fade }) => pile(tr, fade, 0, 1, (i) => i + 1));
+      tr.rest = spans.map(({ fade }) => pile(tr, fade, tr.n - 1, -1, (i) => i));
     },
-    // A の x〜x2 と B の y〜y2 を入れ替えたときの得
-    gain(A, B, x, y, x2, y2) {
-      const cross = between(A, 0, x, B, y, y2) + between(B, 0, y, A, x, x2) - between(A, 0, x, A, x, x2) - between(B, 0, y, B, y, y2)
-        + between(B, y, y2, A, x2, A.n) + between(A, x, x2, B, y2, B.n) - between(A, x, x2, A, x2, A.n) - between(B, y, y2, B, y2, B.n);
-      return (LOOK * 3 * cross) / fps;
+    // A と B の、切れ目 u から w まで（w がなければ、u から先ぜんぶ）を入れ替えたときの得
+    gain(A, B, u, w) {
+      if (!u.looked) split(A, B, u);
+      if (!w) return u.all;
+      if (!w.looked) split(A, B, w);
+      // u から先と w から先を続けて入れ替えると、間だけの入れ替えになる。どちらでも数えた、u の前と w の後ろの組を除く
+      let twice = 0;
+      for (let k = 0, i = 0; k < spans.length; k++) {
+        let sum = 0;
+        for (const end = i + N; i < end; i++) sum += u.before[i] * w.after[i];
+        twice += sum * spans[k].fade[w.f - u.f];
+      }
+      return u.all + w.all - 2 * twice;
     },
   };
 }
