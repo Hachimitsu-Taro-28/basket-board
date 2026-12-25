@@ -1,9 +1,9 @@
-// バスケ専用AIを、ブラウザの中で動かす部品（確認用ページで使う）
+// バスケ専用AIを、ブラウザの中で動かす部品
 // AI：ortizeg/basketball-rfdetr-s-560（Apache 2.0、RF-DETR をバスケの試合映像で学習したもの）
 // 学習データ：basketball-player-detection-3（Roboflow Universe、CC BY 4.0）
 import '@huggingface/transformers'; // アプリと同じ土台（ONNX Runtime）の読み込み先を、ここで設定してくれる
 import * as ort from 'onnxruntime-web/webgpu'; // transformers と一緒に入っている部品
-import { readDetections } from './hoops.js';
+import { readPeople } from './hoops.js';
 
 const URL_MODEL = 'https://huggingface.co/ortizeg/basketball-rfdetr-s-560/resolve/7a4e4aaff9504b1a2d6c7f5efb6b35d567166cd1/rfdetr_small_basketball_v2.onnx';
 const SIZE = 640; // AIに見せる画像の大きさ（このAIでは決まっている）
@@ -38,9 +38,9 @@ async function hasWebGPU() {
 
 export async function loadHoopsDetector({ onProgress } = {}) {
   const bytes = await loadModel(onProgress);
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = SIZE;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const small = document.createElement('canvas');
+  small.width = small.height = SIZE;
+  const ctx = small.getContext('2d', { willReadFrequently: true });
   const input = new Float32Array(3 * SIZE * SIZE);
 
   async function run(session, source, w, h) {
@@ -48,7 +48,7 @@ export async function loadHoopsDetector({ onProgress } = {}) {
     const { data } = ctx.getImageData(0, 0, SIZE, SIZE);
     for (let i = 0, n = SIZE * SIZE; i < n; i++) for (let c = 0; c < 3; c++) input[c * n + i] = (data[i * 4 + c] / 255 - MEAN[c]) / STD[c];
     const out = await session.run({ input: new ort.Tensor('float32', input, [1, 3, SIZE, SIZE]) });
-    return readDetections(out.labels.data, out.dets.data, out.labels.dims[2], w, h);
+    return readPeople(out.labels.data, out.dets.data, out.labels.dims[2], w, h);
   }
 
   let lastError;
@@ -56,8 +56,14 @@ export async function loadHoopsDetector({ onProgress } = {}) {
     let session = null;
     try {
       session = await ort.InferenceSession.create(bytes, { executionProviders: [device] });
-      await run(session, canvas, SIZE, SIZE); // 1回目は準備で遅いので、先に動かしておく（動かなければ次の方式へ）
-      return { device, detect: (source, w, h) => run(session, source, w, h), dispose: () => session.release() };
+      await run(session, small, SIZE, SIZE); // 1回目は準備で遅いので、先に動かしておく（動かなければ次の方式へ）
+      return {
+        device,
+        hoops: true, // ボールと審判も見分ける
+        // source（動画か canvas）から { people, balls } を見つける。w・h は source の大きさ（ピクセル）
+        detect: (source, w, h) => run(session, source, w, h),
+        dispose: () => session.release(),
+      };
     } catch (e) {
       lastError = e;
       console.warn('hoops detector failed', device, e);

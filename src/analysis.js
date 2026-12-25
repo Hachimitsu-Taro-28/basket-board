@@ -34,6 +34,16 @@ export function seekTo(v, t) {
   });
 }
 
+const round2 = (n) => Math.round(n * 100) / 100;
+// バスケ専用AIの手がかり（あるものだけ残す）：r＝審判、h＝ボールを持つ姿、j＝シュートの姿勢
+function hints(p) {
+  const out = {};
+  if (p.ref) out.r = 1;
+  if (p.have >= 0.15) out.h = round2(p.have);
+  if (p.shot >= 0.15) out.j = round2(p.shot);
+  return out;
+}
+
 // 解析する。onProgress({ done, total, secondsLeft })。shouldStop() が true になったら途中でやめる
 export async function analyzeVideo({ src, detector, calibration, fps = 3, onProgress, shouldStop }) {
   // 表示中の動画とは別に、解析用の動画をこっそり用意する
@@ -67,23 +77,27 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
       const t = Math.min(i / fps, Math.max(0, duration - 0.05));
       await seekTo(v, t);
       ctx.drawImage(v, roi.x, roi.y, roi.w, roi.h, 0, 0, roi.w, roi.h);
-      const people = await detector.detectPeople(canvas, 0.4);
-      frames.push({
+      const { people, balls } = await detector.detect(canvas, roi.w, roi.h);
+      const frame = {
         t,
         dets: people.map((p) => ({
           b: [p.xmin + roi.x, p.ymin + roi.y, p.xmax + roi.x, p.ymax + roi.y].map((n) => Math.round(n)),
-          s: Math.round(p.score * 100) / 100,
+          s: round2(p.score),
           c: torsoColor(ctx, p), // 胴体の色（チーム分けに使う）
           c2: shortsColor(ctx, p), // パンツの色（審判との見分けに使う）
           p: torsoPalette(ctx, p), // 胴体の色の組み合わせ（腕やボールで隠れても見分けやすい）
           p2: shortsPalette(ctx, p),
+          ...hints(p),
         })),
-      });
+      };
+      if (balls.length) frame.balls = balls.map((b) => [Math.round(b.x + roi.x), Math.round(b.y + roi.y), round2(b.score)]);
+      frames.push(frame);
       const elapsed = (performance.now() - started) / 1000;
       onProgress && onProgress({ done: i + 1, total, secondsLeft: (elapsed / (i + 1)) * (total - i - 1) });
     }
 
-    return { version: 3, fps, duration, videoW: vw, videoH: vh, roi, frames };
+    // hoops：ボールと審判も調べた結果（前の版の結果や「速い」「正確」には無い）
+    return { version: 3, fps, duration, videoW: vw, videoH: vh, roi, ...(detector.hoops ? { hoops: true } : {}), frames };
   } finally {
     v.removeAttribute('src');
     v.load();

@@ -2,10 +2,33 @@
 import './style.css';
 import './ballTest.css';
 import { seekTo } from './analysis.js';
-import { KINDS, summarizeFrames } from './hoops.js';
 
 const LENGTH = 10; // 秒
 const VIEW_W = 960; // 結果を見せる絵の横幅
+
+const HAVE = 0.4; // これ以上の自信があれば「持つ選手」「シュート」とする
+const KINDS = {
+  ball: { label: 'ボール', color: '#ff8c00' },
+  player: { label: '選手', color: '#19d3f3' },
+  holder: { label: 'ボールを持つ選手', color: '#ffe600' },
+  shooter: { label: 'シュート', color: '#ff3b30' },
+  referee: { label: '審判など', color: '#a0a0a0' },
+};
+// 見つけた結果 → 絵に描く枠 [{ kind, label, color, s, b }]
+function toBoxes({ people, balls }) {
+  const list = people.map((p) => {
+    const kind = p.ref ? 'referee' : p.shot >= HAVE && p.shot > p.have ? 'shooter' : p.have >= HAVE ? 'holder' : 'player';
+    return { kind, s: kind === 'shooter' ? p.shot : kind === 'holder' ? p.have : p.score, b: [p.xmin, p.ymin, p.xmax, p.ymax] };
+  });
+  for (const b of balls) if (b.score >= HAVE) list.push({ kind: 'ball', s: b.score, b: [b.x - 6, b.y - 6, b.x + 6, b.y + 6] });
+  return list.map((d) => ({ ...KINDS[d.kind], ...d }));
+}
+// 持つ選手が見つかったコマの数と、1コマあたりの選手の人数
+function summarize(frames) {
+  const isPlayer = (d) => d.kind !== 'ball' && d.kind !== 'referee';
+  const players = frames.reduce((n, f) => n + f.filter(isPlayer).length, 0) / frames.length;
+  return { frames: frames.length, holder: frames.filter((f) => f.some((d) => d.kind === 'holder' || d.kind === 'shooter')).length, players: Math.round(players * 10) / 10 };
+}
 
 const $ = (id) => document.getElementById(`bt-${id}`);
 const video = $('video'), canvas = $('canvas'), ctx = canvas.getContext('2d');
@@ -14,7 +37,7 @@ let detector = null; // 一度準備したら、次に調べるときも使う
 let shown = null; // いま見せている結果 { frames: [{ img, dets }], scale, fps }
 let drawSeq = 0;
 
-for (const [kind, k] of new Map(Object.values(KINDS).map((k) => [k.kind, k]))) {
+for (const [kind, k] of Object.entries(KINDS)) {
   const li = document.createElement('li');
   li.dataset.kind = kind;
   li.style.setProperty('--c', k.color);
@@ -80,7 +103,7 @@ $('start').addEventListener('click', async () => {
     for (let i = 0; i < total && !stop; i++) {
       const t = Math.min(from + i / fps, Math.max(0, video.duration - 0.05));
       if (Math.abs(video.currentTime - t) > 1e-3) await seekTo(video, t);
-      const dets = await detector.detect(video, w, h);
+      const dets = toBoxes(await detector.detect(video, w, h));
       view.getContext('2d').drawImage(video, 0, 0, view.width, view.height);
       const blob = await new Promise((r) => view.toBlob(r, 'image/jpeg', 0.8));
       frames.push({ img: URL.createObjectURL(blob), dets });
@@ -94,7 +117,7 @@ $('start').addEventListener('click', async () => {
     shown = { frames, scale, fps };
     kept = true;
     canvas.width = view.width; canvas.height = view.height;
-    const s = summarizeFrames(frames.map((f) => f.dets));
+    const s = summarize(frames.map((f) => f.dets));
     const tr = document.createElement('tr');
     [`1秒に${fps}回・${detector.device === 'webgpu' ? '速い方式' : '遅い方式'}`, `${sec.toFixed(1)}秒（1コマ ${(sec / total).toFixed(2)}秒）`,
       duration((sec / total) * fps * 60), `${s.holder} / ${s.frames}`, `${s.players}人`]

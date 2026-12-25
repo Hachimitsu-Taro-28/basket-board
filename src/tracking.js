@@ -105,7 +105,8 @@ export function buildTracks(result, calibration, teams, edits) {
         if (!insideCourt(p.x, p.y, TRACK_MARGIN)) return;
         x = p.x; y = p.y;
       }
-      const cd = e.team ? { cls: e.team, sure: true } : teamsReady ? classifyDetail(d, teams) : { cls: 'none', sure: false };
+      // AIが審判と見分けた人は「無効」。1コマだけの見間違いもあるので、はっきりしない色と同じ軽い票にする
+      const cd = e.team ? { cls: e.team, sure: true } : d.r ? { cls: 'ref', sure: false } : teamsReady ? classifyDetail(d, teams) : { cls: 'none', sure: false };
       const cls = cd.cls;
       list.push({ fi, di, key, t: f.t, x, y, cls, sure: cd.sure, manualTeam: !!e.team, label: e.label, edited: e.x != null, hasEdit: Object.keys(e).length > 0, s: d.s, box: d.b });
     });

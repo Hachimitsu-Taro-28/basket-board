@@ -124,7 +124,7 @@ body {
 /* 画面ごとに、使うものだけを出す */
 body:not([data-screen="prep"]) :is(#steps, .prep-tools, .manual-tools),
 body:not([data-screen="fix"]) .fix-tools,
-body:not([data-screen="scene"]) :is(.scene-tools, .scene-buttons, #scene-card) { display: none; }
+body:not([data-screen="scene"]) :is(.scene-tools, .scene-buttons, .ball-band, #scene-card) { display: none; }
 
 main {
   flex: 1;
@@ -298,6 +298,7 @@ main.show-analysis #overlay { pointer-events: auto; cursor: pointer; }
 #fix-menu[hidden] { display: none; }
 .fix-title { font-weight: 700; font-size: 17px; text-align: center; }
 .fix-row { display: flex; gap: 8px; }
+.fix-row[hidden] { display: none; }
 .fix-row .btn { flex: 1; min-height: 50px; }
 #fix-menu .btn.team-a.on { background: var(--team-a); border-color: var(--team-a); }
 #fix-menu .btn.team-b.on { background: var(--team-b); border-color: var(--team-b); }
@@ -334,6 +335,8 @@ dialog .label { margin: 14px 0 6px; font-weight: 700; }
 dialog .note { font-size: 14px; color: #555; line-height: 1.6; }
 dialog [hidden] { display: none; }
 #an-estimate { margin: 14px 0 0; }
+#an-quality-note { margin: 6px 0 0; font-size: 14px; color: #555; }
+dialog .credit { font-size: 12px; color: #666; line-height: 1.5; }
 #an-status { line-height: 1.6; }
 progress { width: 100%; height: 14px; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
@@ -368,10 +371,11 @@ progress { width: 100%; height: 14px; }
 #scene-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 #scene-table th {
   position: sticky; top: 0; background: #fff; cursor: pointer; text-align: right; font-weight: 600; font-size: 13px;
-  color: var(--sub); height: 44px; padding: 0 10px; box-shadow: inset 0 -1px var(--line); white-space: nowrap;
+  color: var(--sub); height: 44px; padding: 0 7px; box-shadow: inset 0 -1px var(--line); white-space: nowrap;
 }
-#scene-table td { text-align: right; height: 28px; padding: 0 10px; box-shadow: inset 0 -1px #f0f0ee; white-space: nowrap; }
-#scene-table th:first-child, #scene-table td:first-child { text-align: left; }
+#scene-table td { text-align: right; height: 28px; padding: 0 7px; box-shadow: inset 0 -1px #f0f0ee; white-space: nowrap; }
+#scene-table :is(th, td):first-child { text-align: left; padding-left: 10px; }
+#scene-table :is(th, td):last-child { padding-right: 10px; }
 #scene-table tbody tr { cursor: pointer; }
 #scene-table tr.team-a td:first-child, .scene-totals .team-a { color: var(--team-a); font-weight: 700; }
 #scene-table tr.team-b td:first-child, .scene-totals .team-b { color: var(--team-b); font-weight: 700; }
@@ -387,6 +391,27 @@ progress { width: 100%; height: 14px; }
 .scene-chip-name { flex: 1; text-align: left; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scene-chip .scene-chip-del { color: var(--sub); border-left: 1px solid var(--line); }
 .scene-layer { pointer-events: none; }
+
+/* 分析：ボールの帯（だれがいつ持っていたか） */
+.ball-band { display: flex; align-items: center; gap: 10px; padding: 4px 0 12px; font-size: 14px; }
+.ball-band b { flex: none; }
+#ball-parts { flex: 1; min-width: 0; height: 28px; display: flex; gap: 2px; }
+.ball-part {
+  position: relative; flex: 0 1 0; min-width: 2px; container-type: inline-size;
+  border: 0; border-radius: 6px; padding: 0; color: #fff; font: inherit; font-weight: 700;
+  display: grid; place-items: center;
+}
+.ball-part::after { content: ''; position: absolute; inset: -8px 0; } /* 指で押せる高さは44px */
+.ball-part:active { filter: brightness(0.85); }
+.ball-part span { display: none; white-space: nowrap; }
+@container (min-width: 32px) { .ball-part span { display: block; } }
+.ball-part.team-a { background: var(--team-a); }
+.ball-part.team-b { background: var(--team-b); }
+.ball-part.unknown { background: #d9d9d6; }
+.ball-part.shot { flex: 0 0 68px; background: #1c1c1e; }
+.ball-part.shot.thin { flex-basis: 6px; }
+.ball-none { color: var(--sub); align-self: center; }
+#court .ball-dot { fill: #ff8c00; stroke: #fff; stroke-width: 0.06; }
 
 /* 幅のせまい画面（iPadで2つのアプリを並べたときなど） */
 @media (max-width: 760px) {

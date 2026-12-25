@@ -1,10 +1,12 @@
 // 場面の分析：場面を選んで、その間の選手ごとの数字（表）と、動いた線・ヒートマップ（作戦盤）を出す
 import { el } from './court.js';
+import { ballStats } from './possession.js';
 import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid } from './sceneStats.js';
 
 const COLOR = { a: '#e23b3b', b: '#2f6fe0' };
 const NAME = { a: '赤', b: '青' };
 const DEFAULT_LEN = 5; // 最初に選ぶ場面の長さ（今の時刻までの秒数）
+const SHOT_LABEL_SEC = 15; // これより長い場面では、帯の「シュート」を文字なしの細い印にする
 const GAP = 1.0; // 線をつなげない途切れ（秒）
 
 const COLUMNS = [
@@ -13,6 +15,8 @@ const COLUMNS = [
   { key: 'maxSpeed', title: '最高速度' },
   { key: 'avgSpeed', title: '平均速度' },
   { key: 'nearestOpp', title: '相手との距離' },
+  { key: 'hold', title: '持った時間' },
+  { key: 'passes', title: 'パス' },
 ];
 
 const fmtT = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, '0')}`;
@@ -29,6 +33,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     scenes: [], // 名前を付けて残した場面 [{ name, t0, t1 }]
     tracks: [],
     stats: null,
+    ball: null, // ボールを持っていた時間・パス（ボールを調べていない解析結果なら null）
   };
 
   // 作戦盤の上の層（解析の選手マーカーの下に描く）
@@ -39,6 +44,9 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
     m.append(el('path', { d: 'M0,0 L10,5 L0,10 z', fill: COLOR[team] }));
     defs.append(m);
   }
+  const passHead = el('marker', { id: 'scene-arrow-pass', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 4, markerHeight: 4, orient: 'auto' });
+  passHead.append(el('path', { d: 'M0,0 L10,5 L0,10 z', fill: '#111' }));
+  defs.append(passHead);
   board.insertBefore(defs, board.firstChild);
   board.insertBefore(layer, board.querySelector('.detections'));
 
@@ -51,9 +59,14 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
   // ---------- 計算 ----------
   function compute() {
     const tr = analysis.tracking;
-    if (!st.open || !st.scene || !tr || !analysis.result) { st.tracks = []; st.stats = null; return; }
+    if (!st.open || !st.scene || !tr || !analysis.result) { st.tracks = []; st.stats = null; st.ball = null; return; }
     st.tracks = collectTracks((t) => tr.positionsAt(t), st.scene.t0, st.scene.t1, analysis.result.fps);
     st.stats = computeStats(st.tracks, { maxGap: GAP });
+    st.ball = ballStats(analysis.possession, st.scene.t0, st.scene.t1);
+    for (const r of st.stats.rows) {
+      r.hold = st.ball?.hold.get(r.chain) ?? null;
+      r.passes = r.hold == null ? null : st.ball.passes.get(r.chain) || 0;
+    }
     if (st.selected && !st.tracks.some((t) => t.team + t.label === st.selected)) st.selected = null;
   }
 
@@ -68,6 +81,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
   function renderAll() {
     renderRange();
     renderTable();
+    renderBall();
     renderBoard();
     renderList();
   }
@@ -126,7 +140,9 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
         `${Math.round(r.distance)} m`,
         `${r.maxSpeed.toFixed(1)} km/h`,
         `${r.avgSpeed.toFixed(1)} km/h`,
-        r.nearestOpp == null ? '―' : `${r.nearestOpp.toFixed(1)} m`,
+        r.nearestOpp == null ? '–' : `${r.nearestOpp.toFixed(1)} m`,
+        r.hold == null ? '–' : `${r.hold.toFixed(1)}秒`,
+        r.passes == null ? '–' : `${r.passes}本`,
       ];
       for (const c of cells) { const td = document.createElement('td'); td.textContent = c; tr.append(td); }
       tr.addEventListener('click', () => toggleSelect(id));
@@ -140,6 +156,36 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
       ui.totals.append(b);
     }
     tbl.append(tbody);
+  }
+
+  // ボールの帯：だれがいつ持っていたか。押すと、その始まりの時刻へ移る
+  function renderBall() {
+    const box = ui.ballParts;
+    box.replaceChildren();
+    if (!st.ball) {
+      const p = document.createElement('span');
+      p.className = 'ball-none';
+      p.textContent = '記録なし（「準備」で、バスケ専用AIを使って解析し直すと出ます）';
+      box.append(p);
+      return;
+    }
+    const long = st.scene.t1 - st.scene.t0 > SHOT_LABEL_SEC;
+    const add = (cls, text, t, name) => {
+      const b = document.createElement('button');
+      b.className = `ball-part ${cls}`;
+      b.setAttribute('aria-label', `${name} ${fmtT(t)}`);
+      const s = document.createElement('span');
+      s.textContent = text;
+      b.append(s);
+      b.addEventListener('click', () => { video.currentTime = t; });
+      box.append(b);
+      return b;
+    };
+    for (const p of st.ball.parts) {
+      const name = p.chain ? who(p.chain.team, p.chain.label) : '';
+      add(p.chain ? `team-${p.chain.team}` : 'unknown', name, p.t0, name || '分からない').style.flexGrow = p.t1 - p.t0;
+      if (p.shot) add(`shot${long ? ' thin' : ''}`, long ? '' : 'シュート', Math.max(p.t0, p.t1 - 0.01), 'シュート');
+    }
   }
 
   // 選手を強く出す（同じ選手をもう一度押すと元に戻す）。この場面の表にいない選手は選べない
@@ -179,6 +225,17 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
         label.textContent = who(t.team, t.label);
         g.append(label);
         layer.append(g);
+      }
+      // パス：渡した選手から受けた選手へ、黒い点線の矢印
+      for (const p of st.ball?.passList || []) {
+        const len = Math.hypot(p.x1 - p.x0, p.y1 - p.y0);
+        if (len < 0.8) continue; // 近すぎて矢印にならない
+        const ux = (p.x1 - p.x0) / len, uy = (p.y1 - p.y0) / len;
+        const on = !st.selected || [p.from, p.to].some((c) => c.team + c.label === st.selected);
+        layer.append(el('line', {
+          class: 'scene-pass', x1: p.x0 + ux * 0.25, y1: p.y0 + uy * 0.25, x2: p.x1 - ux * 0.25, y2: p.y1 - uy * 0.25,
+          stroke: '#111', 'stroke-width': 0.1, 'stroke-dasharray': '0.28 0.18', 'marker-end': 'url(#scene-arrow-pass)', opacity: on ? 1 : 0.2,
+        }));
       }
     } else if (st.draw === 'heat') {
       for (const team of ['a', 'b']) {
@@ -299,6 +356,7 @@ export function setupSceneView({ video, board, seekRange, analysis, ui, onChange
       st.scenes = [];
       st.tracks = [];
       st.stats = null;
+      st.ball = null;
       layer.replaceChildren();
       renderList();
     },

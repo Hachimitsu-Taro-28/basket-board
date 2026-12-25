@@ -71,11 +71,13 @@
   <dialog id="analyze-dialog">
     <h2>AIで選手を見つける</h2>
     <div id="an-setup">
-      <p class="label">精度</p>
+      <p class="label">使うAI</p>
       <div class="seg" id="an-quality">
-        <button data-v="fast" class="on">速い</button>
-        <button data-v="accurate">正確</button>
+        <button data-v="hoops" class="on">バスケ専用</button>
+        <button data-v="fast">人だけ・速い</button>
+        <button data-v="accurate">人だけ・正確</button>
       </div>
+      <p id="an-quality-note"></p>
       <p class="label">調べる間隔</p>
       <div class="seg" id="an-fps">
         <button data-v="2">1秒に2回</button>
@@ -85,8 +87,9 @@
       <p id="an-estimate"></p>
       <p class="note">
         ・解析中は画面を消さず、Safariを開いたままにしてください。<br>
-        ・はじめて使うときは、AIの部品のダウンロード（約110MB）があります。Wi-Fiにつないで使ってください。
+        ・はじめて使うときは、AIの部品のダウンロード（約120MB）があります。Wi-Fiにつないで使ってください。
       </p>
+      <p class="credit">バスケ専用AI：<a href="https://huggingface.co/ortizeg/basketball-rfdetr-s-560" target="_blank" rel="noopener">basketball-rfdetr-s-560</a>（ortizeg、Apache 2.0）。学習データ：basketball-player-detection-3（Roboflow Universe、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）</p>
       <div class="dialog-buttons">
         <button id="an-cancel" class="btn">やめる</button>
         <button id="an-start" class="btn primary">解析開始</button>
@@ -122,7 +125,7 @@
       <div id="scene-card">
         <div class="scene-scroll"><table id="scene-table"></table></div>
         <div class="scene-totals"><span>チーム合計</span><span id="scene-totals"></span></div>
-        <p class="scene-note">相手との距離は、一番近い相手との平均。番号は自動で、入れ替わることがあります。</p>
+        <p class="scene-note">相手との距離は、一番近い相手との平均。番号とボールは自動で、間違うことがあります。</p>
       </div>
     </section>
 
@@ -153,6 +156,10 @@
           <div id="scene-list" class="menu" hidden></div>
         </div>
       </div>
+      <div id="ball-band" class="ball-band">
+        <b>ボール</b>
+        <div id="ball-parts"></div>
+      </div>
       <svg id="court" viewBox="-0.8 -0.8 16.6 15.6" xmlns="http://www.w3.org/2000/svg"></svg>
       <!-- 手動マーカーの操作 -->
       <div class="court-tools manual-tools">
@@ -176,6 +183,9 @@
       <button id="fix-ref" class="btn fix-ref">無効にする</button>
     </div>
     <div id="fix-nums" class="fix-nums" hidden></div>
+    <div class="fix-row" id="fix-ball-row">
+      <button id="fix-ball" class="btn"></button>
+    </div>
     <p class="fix-note">無効：審判・観客・見間違いなど、作戦盤に出さない人（あとで戻せます）</p>
     <button id="fix-close" class="btn fix-close">閉じる</button>
   </div>

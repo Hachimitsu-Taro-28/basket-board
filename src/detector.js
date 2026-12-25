@@ -48,11 +48,9 @@ export async function loadDetector({ quality = 'fast', onProgress } = {}) {
         device: t.device,
         dtype: t.dtype,
         // 画像（canvas）から人の枠を見つける。枠は画像のピクセル単位
-        async detectPeople(canvas, threshold = 0.4) {
-          const out = await det(canvas, { threshold, percentage: false });
-          return out
-            .filter((r) => r.label === 'person')
-            .map((r) => ({ score: r.score, ...r.box }));
+        async detect(canvas) {
+          const out = await det(canvas, { threshold: 0.4, percentage: false });
+          return { people: out.filter((r) => r.label === 'person').map((r) => ({ score: r.score, ...r.box })), balls: [] };
         },
         dispose: () => det.dispose && det.dispose(),
       };

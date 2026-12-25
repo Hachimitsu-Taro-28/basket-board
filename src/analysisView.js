@@ -3,12 +3,20 @@ import { onTap, onMultiTouch, multiTouch } from './touch.js';
 import { el } from './court.js';
 import { analyzeVideo } from './analysis.js';
 import { buildTracks } from './tracking.js';
+import { buildPossession } from './possession.js';
 import { labToRgb } from './colors.js';
 
 const $ = (id) => document.getElementById(id);
 const TEAM_NAME = { a: '赤', b: '青', ref: '無効', none: '不明' };
 const TEAM_STROKE = { a: '#ff4d4d', b: '#3d8bff', ref: '#bbbbbb', none: '#eeeeee' };
 const TAP_MOVE_LIMIT = 6;
+const BALL_COLOR = '#ff8c00';
+const BALL_EDIT_REACH = 0.7; // 秒。「ボールを持っている」を直したとき、前後この時間の前の手直しは消す
+const AI_NOTE = {
+  hoops: 'ボールを持つ選手と審判も見分けます。',
+  fast: '選手だけを見つけます。ボールの記録は出ません。',
+  accurate: '選手だけを時間をかけて見つけます。ボールの記録は出ません。',
+};
 
 function fmtTime(sec) {
   sec = Math.max(0, Math.round(sec));
@@ -34,7 +42,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   const openBtn = $('analyze-open');
   const teamBtn = $('team-open');
   const boxesBtn = $('boxes-toggle');
-  const quality = setupSeg($('an-quality'), 'fast');
+  const quality = setupSeg($('an-quality'), 'hoops', () => updateEstimate());
   const fps = setupSeg($('an-fps'), '3', () => updateEstimate());
 
   let onPick = null; // 分析で選手をタップしたとき
@@ -47,6 +55,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     edits: {}, // "枚目:何人目" → { team, hidden, x, y, label }
     undo: [],
     tracking: null,
+    possession: null, // だれがボールを持っていたか（バスケ専用AIで解析したときだけ）
     selected: null, // 選んでいるチェーン
     picking: false, // チーム色の登録中
     show: true, // 作戦盤に解析結果を出すか（準備で手動マーカーを使うときは出さない）
@@ -67,6 +76,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
 
   // ================= 解析（段階③） =================
   function updateEstimate() {
+    $('an-quality-note').textContent = AI_NOTE[quality.get()];
     const n = Math.floor((video.duration || 0) * Number(fps.get())) + 1;
     $('an-estimate').textContent = `調べる枚数：${n}枚（動画 ${fmtTime(video.duration || 0)}）`;
   }
@@ -105,14 +115,13 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     let detector = null;
     try {
       status.textContent = 'AIを準備しています…';
-      const { loadDetector } = await import('./detector.js');
-      detector = await loadDetector({
-        quality: quality.get(),
-        onProgress: (p) => {
-          status.textContent = `AIの部品をダウンロードしています… ${Math.round(p * 100)}%`;
-          bar.value = p;
-        },
-      });
+      const onProgress = (p) => {
+        status.textContent = p < 1 ? `AIの部品をダウンロードしています… ${Math.floor(p * 100)}%` : 'AIを準備しています…（初回は1分ほどかかることがあります）';
+        bar.value = p;
+      };
+      detector = quality.get() === 'hoops'
+        ? await (await import('./hoopsDetector.js')).loadHoopsDetector({ onProgress })
+        : await (await import('./detector.js')).loadDetector({ quality: quality.get(), onProgress });
       status.textContent = 'AIの準備ができました。解析を始めます…';
       bar.value = 0;
 
@@ -166,6 +175,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       state.tracking = null;
       state.selected = null;
     }
+    state.possession = state.tracking && buildPossession(state.result, state.tracking, state.edits);
     state.lastT = -1;
     update();
     listeners.forEach((f) => f());
@@ -224,7 +234,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     const who = { a: '赤チームの選手', b: '青チームの選手', ref: '無効にしたい人（審判など）' }[pick.get()];
     $('team-text').innerHTML = `動画の上で、<b>${who}</b>を1人タップしてください（一時停止中の画面で）。`
       + `<br>登録済み：赤 ${t.a.length}${chips(t.a)}　青 ${t.b.length}${chips(t.b)}　無効 ${t.ref.length}${chips(t.ref)}`
-      + '<br>赤と青を1人ずつ登録したら「完了」。チーム分けを間違えた選手は、完了のあとに選手をタップして直せます。';
+      + `<br>赤と青を1人ずつ登録したら「完了」。${state.result?.hoops ? '審判は自動で「無効」になります。' : ''}チーム分けを間違えた選手は、完了のあとに選手をタップして直せます。`;
   }
 
   // 動画の上をタップ → その位置の人の服の色を登録
@@ -280,6 +290,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     boxLayer.replaceChildren();
     if (!state.tracking || !state.show) return;
     const t = video.currentTime;
+    const holder = state.possession?.holderAt(t);
 
     for (const p of state.tracking.positionsAt(t)) {
       // 無効（審判・観客など）とチーム不明の人は作戦盤に出さない（動画の枠をタップすれば割り振れる）
@@ -293,6 +304,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       const txt = el('text', { y: 0.18, 'font-size': 0.5 });
       txt.textContent = p.team === 'none' ? '?' : String(p.label);
       g.append(txt);
+      if (p.chain === holder) g.append(el('circle', { class: 'ball-dot', cx: 0.4, cy: -0.4, r: 0.2 }));
       boardLayer.append(g);
     }
 
@@ -322,6 +334,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
           });
           label.textContent = team === 'ref' ? '無効' : team === 'none' ? '？' : String(chain.label);
           boxLayer.append(label);
+          if (chain === holder) {
+            boxLayer.append(el('circle', { cx: (x0 + x1) / 2 + 13 * u, cy: y0 - 9 * u, r: 5.5 * u, fill: BALL_COLOR, stroke: '#000', 'stroke-width': 1.5 * u }));
+          }
         }
       });
     }
@@ -397,6 +412,10 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     $('fix-a').textContent = c.team === 'a' ? '赤チーム ✓' : '赤チーム';
     $('fix-b').textContent = c.team === 'b' ? '青チーム ✓' : '青チーム';
     $('fix-num').disabled = !isPlayer;
+    $('fix-ball-row').hidden = !state.possession || !isPlayer;
+    const has = state.possession?.holderAt(video.currentTime) === c;
+    $('fix-ball').classList.toggle('on', has);
+    $('fix-ball').textContent = has ? 'ボールを持っている ✓' : 'ボールを持っている';
     menuNums.querySelectorAll('button').forEach((b) => b.classList.toggle('on', Number(b.textContent) === c.label));
   }
 
@@ -432,6 +451,30 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     edit(() => forChain(c, () => ({ label: n })), c);
   }
 
+  // いまの時刻に、選んだ選手がボールを持っていることにする。もう持っている選手なら、持っていないことにする
+  function toggleBall() {
+    const c = state.selected;
+    if (!c || !state.possession) return;
+    const t = video.currentTime;
+    const on = state.possession.holderAt(t) !== c;
+    const near = c.pts.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
+    edit(() => {
+      let undone = false; // 前の手直しを取り消しただけなら、AIの判定に戻す
+      for (const o of state.tracking.chains) {
+        for (const p of o.pts) {
+          const e = state.edits[p.key];
+          if (e?.ball == null || Math.abs(p.t - near.t) > BALL_EDIT_REACH || (o !== c && !on)) continue;
+          if (o !== c && !e.ball) continue;
+          if (o === c && e.ball && !on) undone = true;
+          const { ball, ...rest } = e;
+          state.edits[p.key] = rest;
+        }
+      }
+      if (!undone) state.edits[near.key] = { ...(state.edits[near.key] || {}), ball: on };
+    });
+  }
+
+  $('fix-ball').addEventListener('click', () => { toggleBall(); closeMenu(); });
   $('fix-a').addEventListener('click', () => { setTeam('a'); closeMenu(); });
   $('fix-b').addEventListener('click', () => { setTeam('b'); closeMenu(); });
   $('fix-ref').addEventListener('click', () => { setTeam('ref'); closeMenu(); });
@@ -550,12 +593,14 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     clear() {
       state.result = null;
       state.tracking = null;
+      state.possession = null;
       state.selected = null;
       stopPicking();
       update();
     },
     get result() { return state.result; },
     get tracking() { return state.tracking; },
+    get possession() { return state.possession; },
     get teams() { return state.teams; },
     get edits() { return state.edits; },
     get busy() { return state.running; }, // 解析の途中

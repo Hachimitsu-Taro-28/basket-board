@@ -74,6 +74,7 @@ const sceneView = setupSceneView({
     draw: $('scene-draw'),
     table: $('scene-table'),
     totals: $('scene-totals'),
+    ballParts: $('ball-parts'),
     saveBtn: $('scene-save'),
     list: $('scene-list'),
     listBtn: $('scene-list-open'),
