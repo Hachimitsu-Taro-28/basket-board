@@ -24,9 +24,11 @@ function nearBall(dets, [x, y, s]) {
   return near.map((d) => [d, (BALL_WEIGHT * s) / near.length]);
 }
 
+// shots：シュートの一覧（shots.js の mergeShots）。あれば、これに載っているものだけをシュートとする
+//   無い（null）ときは、AIが見た「打つ姿勢」から決める（リングを見張っていない、前の版の解析）
 // → { runs: [{ chain, t0, t1, shot }], passes: [{ from, to, t, x0, y0, x1, y1 }], holderAt(t) }
 // ボールを調べていない解析結果なら null
-export function buildPossession(result, tracking, edits = {}) {
+export function buildPossession(result, tracking, edits = {}, shots = null) {
   if (!result || !result.hoops) return null;
   const { frames, fps } = result;
   const chains = tracking.chains.filter((c) => (c.team === 'a' || c.team === 'b') && tracking.visible(c));
@@ -44,13 +46,21 @@ export function buildPossession(result, tracking, edits = {}) {
     if (fix != null) manual.push({ fi, k, on: fix, at });
     const have = d.h || 0, shot = d.j || 0;
     const v = Math.max(have, shot, ballHint.get(d) || 0);
-    if (v >= MIN_HINT) hints[fi].set(k, { v, shot: shot >= MIN_SHOT && shot > have, at });
+    if (v >= MIN_HINT) hints[fi].set(k, { v, shot: !shots && shot >= MIN_SHOT && shot > have, at });
   }));
   for (const m of manual) {
     const reach = Math.floor(MANUAL_REACH * fps + EPS);
     for (let i = Math.max(0, m.fi - reach); i <= Math.min(frames.length - 1, m.fi + reach); i++) {
       if (m.on) hints[i].clear(); else hints[i].delete(m.k);
     }
+  }
+  // 一覧のシュート：放すまで打った人が持ち、リングに届くまではだれも持っていない
+  for (const s of shots || []) {
+    frames.forEach((f, i) => { if (f.t > s.t - EPS && f.t < s.hit + EPS) hints[i].clear(); });
+    const k = s.team ? chains.indexOf(s.chain) : -1;
+    if (k < 0) continue;
+    const i = s.chain.pts.findIndex((p) => p.key === s.by);
+    hints[Number(s.by.split(':')[0])].set(k, { v: 50, shot: true, end: s.t, at: { x: s.chain.sx[i], y: s.chain.sy[i] } });
   }
   for (const m of manual) if (m.on) hints[m.fi].set(m.k, { v: 100, shot: false, at: m.at });
 
@@ -76,28 +86,34 @@ export function buildPossession(result, tracking, edits = {}) {
     if (h) seen.unshift({ k, t: frames[i].t, ...h });
     k = back[i][k];
   }
+  // だれが打ったか分からないシュートは、そこで持ち主が途切れたことにする
+  for (const s of shots || []) if (!s.team) seen.push({ k: -1, t: s.t, shot: true });
+  seen.sort((p, q) => p.t - q.t);
 
   // ---------- 3. 持っていた時間・シュート・パス ----------
   const groups = [];
   for (const s of seen) {
     const g = groups[groups.length - 1];
-    if (g && g.last.k === s.k && s.t - g.last.t <= MAX_GAP + EPS) g.last = s;
+    const shotBefore = shots && g?.last.shot; // 打ったあとに同じ人が拾っても、別の「持っている」にする
+    if (g && !shotBefore && g.last.k === s.k && s.t - g.last.t <= MAX_GAP + EPS) g.last = s;
     else groups.push({ first: s, last: s });
   }
   const end = frames.length ? frames[frames.length - 1].t : 0;
   const runs = [], passes = [];
   groups.forEach(({ first, last }, i) => {
     const chain = chains[first.k];
+    if (!chain) return;
     const next = groups[i + 1]?.first;
     const to = next && chains[next.k];
     const gap = next ? next.t - last.t : Infinity;
-    const shot = last.shot && !(to && to.team === chain.team && to !== chain && gap <= JUMP_PASS + EPS);
+    const jumpPass = !shots && to && to.team === chain.team && to !== chain && gap <= JUMP_PASS + EPS;
+    const shot = last.shot && !jumpPass;
     // 見失った選手は、いなくなってから少しの間だけ持っているとみなす
     const kept = !shot && gap <= MAX_GAP + EPS && next.t <= chain.end + TAIL + EPS;
-    // シュートは、その姿が見えたコマの間（1コマ分）までを持っている時間とする
-    const t1 = kept ? next.t : shot ? Math.max(last.t, first.t + 1 / fps) : Math.min(last.t + (gap > MAX_GAP ? TAIL : MAX_GAP), chain.end + TAIL, end, next ? next.t : Infinity);
+    // シュートは、放した時（一覧がなければ、その姿が見えたコマ）までを持っている時間とする。帯に見えるよう、1コマ分より短くはしない
+    const t1 = kept ? next.t : shot ? Math.max(last.end ?? last.t, first.t + 1 / fps) : Math.min(last.t + (gap > MAX_GAP ? TAIL : MAX_GAP), chain.end + TAIL, end, next ? next.t : Infinity);
     runs.push({ chain, t0: first.t, t1, shot });
-    if (kept && to.team === chain.team && !samePlayer(to, chain)) {
+    if (kept && to?.team === chain.team && !samePlayer(to, chain)) {
       passes.push({ from: chain, to, t: next.t, x0: last.at.x, y0: last.at.y, x1: next.at.x, y1: next.at.y });
     }
   });

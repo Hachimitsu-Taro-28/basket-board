@@ -5,7 +5,8 @@ import { buildPossession, ballStats } from '../src/possession.js';
 
 const FPS = 3;
 // script：選手 → { team, from, to, have:{コマ:値}, shot:{}, edit:{コマ:true/false} }。選手は x が100ずつ離れて立つ
-function make(n, script, balls = {}) {
+// listed：シュートの一覧 [{ who: 選手（いなければ、だれか分からない）, at: 放したコマ（小数も）, hit: 届いたコマ }]
+function make(n, script, balls = {}, listed = null) {
   const frames = Array.from({ length: n }, (_, i) => ({ t: i / FPS, dets: [], balls: balls[i] || [] }));
   const edits = {};
   const chains = Object.entries(script).map(([label, s], k) => {
@@ -19,7 +20,11 @@ function make(n, script, balls = {}) {
     }
     return { team: s.team ?? 'a', label, pts, sx: pts.map((p) => p.x), sy: pts.map((p) => p.y), start: pts[0].t, end: pts[pts.length - 1].t };
   });
-  return buildPossession({ hoops: true, fps: FPS, frames }, { chains, visible: () => true }, edits);
+  const shots = listed && listed.map(({ who, at, hit }) => {
+    const chain = chains.find((c) => c.label === who) ?? null;
+    return { chain, team: chain && chain.team, by: chain && chain.pts.find((p) => p.key.startsWith(`${Math.floor(at)}:`)).key, t: at / FPS, hit: hit / FPS };
+  });
+  return buildPossession({ hoops: true, fps: FPS, frames }, { chains, visible: () => true }, edits, shots);
 }
 const runs = (p) => p.runs.map((r) => [r.chain.label, Math.round(r.t0 * FPS), Math.round(r.t1 * FPS), ...(r.shot ? ['shot'] : [])]);
 const passes = (p) => p.passes.map((q) => `${q.from.label}>${q.to.label}`);
@@ -108,4 +113,47 @@ test('ballStats fills the time nobody is known to hold the ball with empty parts
   const s = ballStats(make(16, { A: { have: { 3: 0.8 } } }), 0, 3);
   assert.deepEqual(s.parts.map((r) => [r.chain?.label ?? null, r.t0, r.t1]), [[null, 0, 1], ['A', 1, 2], [null, 2, 3]]);
   assert.equal(ballStats(null, 0, 3), null);
+});
+
+// ---------- シュートの一覧があるとき ----------
+test('with a list of shots, the posture alone is no shot', () => {
+  const script = { A: { have: { 0: 0.9, 1: 0.9 }, shot: { 3: 0.6 } }, B: { have: { 9: 0.9 } } };
+  const p = make(18, script, {}, []);
+  assert.deepEqual(runs(p), [['A', 0, 9], ['B', 9, 12]]);
+  assert.deepEqual(passes(p), ['A>B']);
+});
+
+test('a listed shot ends the hold at the release, and what follows is no pass', () => {
+  const p = make(18, { A: { have: { 0: 0.9, 1: 0.9 } }, B: { have: { 9: 0.9 } } }, {}, [{ who: 'A', at: 3.2, hit: 6 }]);
+  assert.deepEqual(runs(p), [['A', 0, 3, 'shot'], ['B', 9, 12]]);
+  assert.ok(Math.abs(p.runs[0].t1 - 3.2 / FPS) < 1e-6);
+  assert.deepEqual(passes(p), []);
+});
+
+test('a catch and shoot is a pass and a shot, even if the AI never saw the shooter with the ball', () => {
+  const p = make(18, { A: { have: { 0: 0.9, 1: 0.9 } }, B: {} }, {}, [{ who: 'B', at: 4, hit: 7 }]);
+  assert.deepEqual(runs(p), [['A', 0, 4], ['B', 4, 5, 'shot']]);
+  assert.deepEqual(passes(p), ['A>B']);
+});
+
+test('nobody holds the ball while it is in the air', () => {
+  const p = make(18, { A: { have: { 0: 0.9 } }, B: { have: { 4: 0.6, 5: 0.6 } }, C: { team: 'b', have: { 8: 0.9 } } }, {}, [{ who: 'A', at: 3, hit: 6 }]);
+  assert.deepEqual(runs(p), [['A', 0, 3, 'shot'], ['C', 8, 11]]);
+  assert.equal(p.holderAt(5 / FPS), null);
+});
+
+test('the own rebound starts a new hold', () => {
+  const p = make(18, { A: { have: { 0: 0.9, 8: 0.9 } }, B: {} }, {}, [{ who: 'A', at: 3, hit: 6 }]);
+  assert.deepEqual(runs(p), [['A', 0, 3, 'shot'], ['A', 8, 11]]);
+});
+
+test('a manual fix wins at its own time, and the shot next to it stays', () => {
+  const p = make(18, { A: { have: { 0: 0.9 } }, B: { edit: { 5: true } } }, {}, [{ who: 'A', at: 3, hit: 6 }]);
+  assert.deepEqual(runs(p), [['A', 0, 3, 'shot'], ['B', 5, 8]]);
+});
+
+test('a shot by nobody we know ends the hold, and what follows is no pass', () => {
+  const p = make(18, { A: { have: { 0: 0.9, 1: 0.9 } }, B: { have: { 8: 0.9 } } }, {}, [{ at: 3, hit: 6 }]);
+  assert.deepEqual(runs(p), [['A', 0, 3], ['B', 8, 11]]);
+  assert.deepEqual(passes(p), []);
 });
