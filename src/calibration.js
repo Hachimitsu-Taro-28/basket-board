@@ -174,7 +174,7 @@ export function setupCalibration({ video, overlay, loupe, board, main, ui }) {
     } else if (n >= 4 && !st.H) {
       msg = 'この組み合わせでは計算できません。一直線に並ばないよう、作戦盤の灰色の点をタップして別の点を足してください。';
     } else if (st.H) {
-      msg = '黄色い線が動画のコートの線と重なっているか確かめてください。ずれていたら動画の上の点を指でずらします。'
+      msg = '黄色い線が3P線まで床の線と重なるよう、動画の上の点を指でずらします（シュートの内・外は、この線で決まります）。'
         + '<br>動画をタップすると、作戦盤のどこに当たるかを <span style="color:#d0149f">✚</span> で表示します。';
       if (st.error != null) msg += `<br>点どうしのずれ：平均 約${Math.round(st.error * 100)}cm`;
       else msg += '<br>灰色の点を足して5点以上にすると、より正確になります。';
