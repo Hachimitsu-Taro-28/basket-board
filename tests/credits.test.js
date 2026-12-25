@@ -61,10 +61,12 @@ test('the shooter is not taken for the rebounder when the release was set by han
   assert.equal(first([[10.2, 'a1', { hit: 10.3 }]], holds), 'b1');
 });
 
-test('nothing to credit: unknown result, made free throw, free throw with another one to come', () => {
+test('nothing to credit: unknown result, made free throw, free throw with another one to come, made shot of nobody', () => {
   const holds = [['b2', 12, 13]], ft = { zone: 'ft' };
   assert.deepEqual(credits([[10, 'a1', { made: null }]], holds), [null]);
   assert.deepEqual(credits([[10, 'a1', { ...ft, made: true }]], holds), [null]);
+  assert.deepEqual(credits([[10, null, { made: true }]], [['a2', 5, 8]]), [null]); // だれの味方か、まだ分からない
+  assert.equal(first([[10, null]], holds), 'b2');
   assert.deepEqual(credits([[10, 'a1', ft], [20, 'a1', ft]], [['b2', 12, 13], ['b1', 22, 23]]).map(say), [null, 'b1']);
   assert.equal(first([[10, 'a1', ft], [20, 'a2', ft]], holds), 'b2'); // 次に打つのが別の人なら、これが最後の1本
   assert.equal(first([[10, 'a1', ft], [45, 'a1', ft]], holds), 'b2'); // 間があけば、別のファウル
@@ -100,7 +102,6 @@ test('no assist after a steal or after an own rebound; unknown when too much tim
 test('when the shooter is doubtful, so is the assist', () => {
   assert.equal(first([made(10, 'a1', { sure: false })], [['a2', 5, 8], released('a1', 9, 10)]), 'a2？');
   assert.equal(first([made(10, 'a1', { sure: false })], [released('a1', 5, 10)]), 'なし？');
-  assert.equal(first([made(10, null)], [['a2', 5, 8]]), '？');
 });
 
 // ---------- 手で選んだ答え ----------

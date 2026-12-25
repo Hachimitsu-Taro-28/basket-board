@@ -1,7 +1,7 @@
 // シュートの直した記録・場所・集計のテスト
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { POINTS, addShot, changeShot, doubtScorers, mergeShots, shotStats, zoneAt } from '../src/shots.js';
+import { POINTS, addShot, changeShot, doubtScorers, isUnsure, mergeShots, shotStats, zoneAt } from '../src/shots.js';
 
 const FPS = 3;
 // 選手のつながりを作る。path：時刻ごとの [x, y]（1つだけなら、ずっとそこにいる）。枠の名前は "枚目:何人目"
@@ -127,7 +127,7 @@ test('when the shooter is no player any more, the shot becomes "?" and is not co
     const list = mergeShots([], saved, tr);
     assert.deepEqual(brief(list), [[null, true, false]]);
     assert.deepEqual(shotStats(list).rows, []);
-    assert.equal(shotStats(list).unsure, 1);
+    assert.equal(list.filter(isUnsure).length, 1);
   }
   // 「見間違い」として消された人
   const saved = changeShot([], mergeShots([auto('s4', 1, '3:0')], [], TWO())[0], { made: true });
@@ -143,15 +143,18 @@ test('made and tries per player and team, free throws apart, unknown results not
     auto('4', 7, '21:1', { made: true, sure: false }), auto('5', 9, '27:2', { made: true }), auto('6', 11, '33:2'),
   ], [], tr);
   const s = shotStats(list);
+  const others = { reb: [0, 0], ast: 0 };
   assert.deepEqual(s.rows, [
-    { team: 'a', label: 1, points: 2, made: 1, tries: 2, in: [1, 2], out: [0, 0], ft: [0, 0] },
-    { team: 'a', label: 7, points: 1, made: 0, tries: 0, in: [0, 0], out: [0, 0], ft: [1, 2] },
-    { team: 'b', label: 3, points: 3, made: 1, tries: 1, in: [0, 0], out: [1, 1], ft: [0, 0] },
+    { team: 'a', label: 1, points: 2, made: 1, tries: 2, in: [1, 2], out: [0, 0], ft: [0, 0], ...others },
+    { team: 'a', label: 7, points: 1, made: 0, tries: 0, in: [0, 0], out: [0, 0], ft: [1, 2], ...others },
+    { team: 'b', label: 3, points: 3, made: 1, tries: 1, in: [0, 0], out: [1, 1], ft: [0, 0], ...others },
   ]);
-  assert.deepEqual(s.totals, { a: [1, 2], b: [1, 1] });
-  assert.deepEqual(s.points, { a: 3, b: 3 });
+  assert.deepEqual(s.totals, {
+    a: { team: 'a', label: null, points: 3, made: 1, tries: 2, in: [1, 2], out: [0, 0], ft: [1, 2], ...others },
+    b: { team: 'b', label: null, points: 3, made: 1, tries: 1, in: [0, 0], out: [1, 1], ft: [0, 0], ...others },
+  });
   assert.equal(s.hasFt, true);
-  assert.equal(s.unsure, 2); // 入ったか分からない1本と、打った人が怪しい1本
+  assert.equal(list.filter(isUnsure).length, 2); // 入ったか分からない1本と、打った人が怪しい1本
 });
 
 test('two pieces of the same number are one row', () => {
@@ -162,7 +165,8 @@ test('two pieces of the same number are one row', () => {
 });
 
 test('no shots at all', () => {
-  assert.deepEqual(shotStats([]), { rows: [], totals: { a: [0, 0], b: [0, 0] }, points: { a: 0, b: 0 }, hasFt: false, unsure: 0 });
+  const s = shotStats([]);
+  assert.deepEqual([s.rows, s.totals.a.points, s.totals.b.tries, s.hasFt], [[], 0, 0, false]);
 });
 
 test('points: 2 inside, 3 outside, 1 for a free throw; in 3-on-3, 1 and 2', () => {
@@ -171,10 +175,24 @@ test('points: 2 inside, 3 outside, 1 for a free throw; in 3-on-3, 1 and 2', () =
     shot('a', 'in'), shot('a', 'out'), shot('a', 'out', false), shot('a', 'ft'), shot('a', 'ft', false),
     shot('a', 'in', true, 2), shot('b', 'out'), shot('b', 'out', null), shot(null, 'out', true, null),
   ];
-  const points = (rule) => { const s = shotStats(list, rule); return [s.rows.map((r) => r.points), s.points]; };
-  assert.deepEqual(points(undefined), [[6, 2, 3], { a: 8, b: 3 }]);
-  assert.deepEqual(points(POINTS.normal), [[6, 2, 3], { a: 8, b: 3 }]);
-  assert.deepEqual(points(POINTS.three), [[4, 1, 2], { a: 5, b: 2 }]);
+  const points = (rule) => { const { rows, totals: { a, b } } = shotStats(list, rule); return [rows.map((r) => r.points), a.points, b.points]; };
+  assert.deepEqual(points(undefined), [[6, 2, 3], 8, 3]);
+  assert.deepEqual(points(POINTS.normal), [[6, 2, 3], 8, 3]);
+  assert.deepEqual(points(POINTS.three), [[4, 1, 2], 5, 2]);
+});
+
+test('rebounds, with those of the shooting team apart, and assists; also for players who never shot', () => {
+  const shot = (who, made, credit) => ({ team: who && who[0], label: who && Number(who[1]), zone: 'in', made, sure: true, credit });
+  const by = (kind, who, sure = true) => ({ kind, team: who && who[0], label: who && Number(who[1]), sure });
+  const s = shotStats([
+    shot('a1', false, by('reb', 'b2')), shot('a1', false, by('reb', 'a2')), shot('b1', false, by('reb', 'b2', false)), // 「？」も、いちばんありそうな人に数える
+    shot('a1', true, by('ast', 'a2')), shot('b1', true, by('ast', null)), shot('b1', false, by('reb', null, false)), shot('b1', null, null),
+    shot(null, false, by('reb', 'a2')), // 打った人が分からなければ、攻めか守りかも分からない
+  ]);
+  assert.deepEqual(s.rows.map((r) => [r.team + r.label, r.tries, r.reb, r.ast]), [
+    ['a1', 3, [0, 0], 0], ['a2', 0, [2, 1], 1], ['b1', 3, [0, 0], 0], ['b2', 0, [2, 1], 0],
+  ]);
+  assert.deepEqual([s.totals.a.reb, s.totals.a.ast, s.totals.b.reb, s.totals.b.ast], [[2, 1], 1, [2, 1], 0]);
 });
 
 // ---------- 入れたチームが、次もボールを持っている ----------

@@ -28,31 +28,31 @@
 ### Task 1: When was the holder last seen
 **Files:** Modify `src/possession.js`. Test `tests/possession.test.js`.
 **Interfaces:** Produces two more fields on every run: `last` (time the holder was last seen with the ball) and `firm` (seen for 0.3s or longer, or set by hand).
-- [ ] Failing tests: `last` / `firm` for one look, for two looks, and for a hold set by hand
-- [ ] Implement, all tests pass, commit
+- [x] Failing tests: `last` / `firm` for one look, for two looks, and for a hold set by hand
+- [x] Implement, all tests pass, commit
 
 ### Task 2: The credits
 **Files:** Create `src/credits.js`. Modify `src/shots.js` (`mergeShots` and `changeShot` carry `reb` / `ast`). Test `tests/credits.test.js`, `tests/shotRecords.test.js`.
 **Interfaces:** Produces `withCredits(shots, runs, tracking)` → the same list, each with `credit`: `null` (does not apply) or `{ kind: 'reb' | 'ast', team, label, chain, t, none, sure, hand }`; `team` is `null` when nobody is known, `none: true` means 「なし」. Saved records may hold `reb` / `ast`: a box key `"frame:person"`, or `null` for 「なし」.
-- [ ] Failing tests for every line of 決まり and 「？」 in the spec, and for the Review Focus
-- [ ] Implement, all tests pass, commit
+- [x] Failing tests for every line of 決まり and 「？」 in the spec, and for the Review Focus
+- [x] Implement, all tests pass, commit
 
 ### Task 3: Counting
 **Files:** Modify `src/shots.js`, `src/analysisView.js`. Test `tests/shotRecords.test.js`.
 **Interfaces:** `shotStats` rows gain `reb: [all, offensive]` and `ast`; `totals: { a, b }` become rows of the same shape (`{ team, points, made, tries, in, out, ft, reb, ast }`). Produces `needsCheck(shot)` (the credit is 「？」).
-- [ ] Failing tests: offensive or not, a row without shots, totals, a doubtful credit counts for the likely player, an unknown one for nobody
-- [ ] Implement, call `withCredits` in `recountShots()`, all tests pass, commit
+- [x] Failing tests: offensive or not, a row without shots, totals, a doubtful credit counts for the likely player, an unknown one for nobody
+- [x] Implement, call `withCredits` in `recountShots()`, all tests pass, commit
 
 ### Task 4: The table
 **Files:** Modify `src/statsTable.js`, `src/shotView.js`, `index.html`, `src/style.css`, `src/main.js`.
-- [ ] 「スタッツ」, nine columns, two total rows that stay visible, four screen sizes
-- [ ] Commit
+- [x] 「スタッツ」, nine columns, two total rows that stay visible, four screen sizes
+- [x] Commit
 
 ### Task 5: The card
 **Files:** Modify `src/shotView.js`, `index.html`, `src/style.css`, `src/main.js`.
-- [ ] The row for the credit, choosing by tap, 「なし」, the clip long enough to see it, the yellow box following the ball, 「？を確かめる」 in two steps
-- [ ] Browser check: every way to correct, save and reopen, old files, touch, four screen sizes
-- [ ] Commit
+- [x] The row for the credit, choosing by tap, 「なし」, the clip long enough to see it, the yellow box following the ball, 「？を確かめる」 in two steps
+- [x] Browser check: every way to correct, save and reopen, old files, touch, four screen sizes
+- [x] Commit
 
 ### Task 6: Verify and publish
 - [ ] All unit tests, the older browser checks, the build
