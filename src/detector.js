@@ -1,6 +1,7 @@
 // AIで人を見つける部品（RF-DETR・Apache 2.0）
 // ブラウザの中で動かす。速い機能（WebGPU）が使えればそれを使い、だめなら遅い方式（WASM）にする。
 import { pipeline, env } from '@huggingface/transformers';
+import { useTrainedColors } from './modelInput.js';
 
 env.allowLocalModels = false; // モデルは Hugging Face から読み込む（一度読めばブラウザに保存される）
 
@@ -42,6 +43,7 @@ export async function loadDetector({ quality = 'fast', onProgress } = {}) {
   for (const t of tries) {
     try {
       const det = await pipeline('object-detection', model.id, { ...t, progress_callback });
+      useTrainedColors(det.processor.image_processor);
       return {
         device: t.device,
         dtype: t.dtype,
