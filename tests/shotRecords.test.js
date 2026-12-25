@@ -1,7 +1,7 @@
 // シュートの直した記録・場所・集計のテスト
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addShot, changeShot, mergeShots, shotStats, zoneAt } from '../src/shots.js';
+import { POINTS, addShot, changeShot, mergeShots, shotStats, zoneAt } from '../src/shots.js';
 
 const FPS = 3;
 // 選手のつながりを作る。path：時刻ごとの [x, y]（1つだけなら、ずっとそこにいる）。枠の名前は "枚目:何人目"
@@ -133,11 +133,12 @@ test('made and tries per player and team, free throws apart, unknown results not
   ], [], tr);
   const s = shotStats(list);
   assert.deepEqual(s.rows, [
-    { team: 'a', label: 1, made: 1, tries: 2, in: [1, 2], out: [0, 0], ft: [0, 0] },
-    { team: 'a', label: 7, made: 0, tries: 0, in: [0, 0], out: [0, 0], ft: [1, 2] },
-    { team: 'b', label: 3, made: 1, tries: 1, in: [0, 0], out: [1, 1], ft: [0, 0] },
+    { team: 'a', label: 1, points: 2, made: 1, tries: 2, in: [1, 2], out: [0, 0], ft: [0, 0] },
+    { team: 'a', label: 7, points: 1, made: 0, tries: 0, in: [0, 0], out: [0, 0], ft: [1, 2] },
+    { team: 'b', label: 3, points: 3, made: 1, tries: 1, in: [0, 0], out: [1, 1], ft: [0, 0] },
   ]);
   assert.deepEqual(s.totals, { a: [1, 2], b: [1, 1] });
+  assert.deepEqual(s.points, { a: 3, b: 3 });
   assert.equal(s.hasFt, true);
   assert.equal(s.unsure, 2); // 入ったか分からない1本と、打った人が怪しい1本
 });
@@ -150,5 +151,17 @@ test('two pieces of the same number are one row', () => {
 });
 
 test('no shots at all', () => {
-  assert.deepEqual(shotStats([]), { rows: [], totals: { a: [0, 0], b: [0, 0] }, hasFt: false, unsure: 0 });
+  assert.deepEqual(shotStats([]), { rows: [], totals: { a: [0, 0], b: [0, 0] }, points: { a: 0, b: 0 }, hasFt: false, unsure: 0 });
+});
+
+test('points: 2 inside, 3 outside, 1 for a free throw; in 3-on-3, 1 and 2', () => {
+  const shot = (team, zone, made = true, label = 1) => ({ team, label, zone, made, sure: true });
+  const list = [
+    shot('a', 'in'), shot('a', 'out'), shot('a', 'out', false), shot('a', 'ft'), shot('a', 'ft', false),
+    shot('a', 'in', true, 2), shot('b', 'out'), shot('b', 'out', null), shot(null, 'out', true, null),
+  ];
+  const points = (rule) => { const s = shotStats(list, rule); return [s.rows.map((r) => r.points), s.points]; };
+  assert.deepEqual(points(undefined), [[6, 2, 3], { a: 8, b: 3 }]);
+  assert.deepEqual(points(POINTS.normal), [[6, 2, 3], { a: 8, b: 3 }]);
+  assert.deepEqual(points(POINTS.three), [[4, 1, 2], { a: 5, b: 2 }]);
 });

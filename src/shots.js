@@ -285,16 +285,21 @@ export function zoneAt({ pts, sx, sy }, i) {
   return distToRim({ x, y }) > THREE_R || Math.abs(x - RIM.x) > THREE_SIDE ? 'out' : 'in';
 }
 
-// 選手ごと（チームと番号でまとめる）の、入った本数と打った本数 [入った, 打った]。フリースローは、ほかに混ぜない
+// 点の数え方：3P線の内・外・フリースローの、1本の点
+export const POINTS = { normal: { in: 2, out: 3, ft: 1 }, three: { in: 1, out: 2, ft: 1 } }; // three：3対3
+
+// 選手ごと（チームと番号でまとめる）の、得点と、入った本数・打った本数 [入った, 打った]。フリースローは、ほかの本数に混ぜない
 // 入ったか分からないものは数えない。打った人が怪しいものは、いちばんありそうな人に数える
-// → { rows: [{ team, label, made, tries, in, out, ft }], totals: { a: [入った, 打った], b }, hasFt, unsure: 「？」の数 }
-export function shotStats(shots) {
-  const rows = new Map(), totals = { a: [0, 0], b: [0, 0] };
+// → { rows: [{ team, label, points, made, tries, in, out, ft }], totals: { a: [入った, 打った], b }, points: { a, b }, hasFt, unsure: 「？」の数 }
+export function shotStats(shots, rule = POINTS.normal) {
+  const rows = new Map(), totals = { a: [0, 0], b: [0, 0] }, points = { a: 0, b: 0 };
   for (const { team, label, zone, made } of shots) {
     if (made == null || !team) continue;
     const key = team + label;
-    if (!rows.has(key)) rows.set(key, { team, label, made: 0, tries: 0, in: [0, 0], out: [0, 0], ft: [0, 0] });
-    const row = rows.get(key);
+    if (!rows.has(key)) rows.set(key, { team, label, points: 0, made: 0, tries: 0, in: [0, 0], out: [0, 0], ft: [0, 0] });
+    const row = rows.get(key), won = made ? rule[zone] : 0;
+    row.points += won;
+    points[team] += won;
     row[zone][0] += made;
     row[zone][1]++;
     if (zone === 'ft') continue;
@@ -304,5 +309,5 @@ export function shotStats(shots) {
     totals[team][1]++;
   }
   const list = [...rows.values()].sort((p, q) => p.team.localeCompare(q.team) || p.label - q.label);
-  return { rows: list, totals, hasFt: list.some((r) => r.ft[1] > 0), unsure: shots.filter(isUnsure).length };
+  return { rows: list, totals, points, hasFt: list.some((r) => r.ft[1] > 0), unsure: shots.filter(isUnsure).length };
 }
