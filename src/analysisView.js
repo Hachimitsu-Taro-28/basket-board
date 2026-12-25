@@ -4,7 +4,7 @@ import { el } from './court.js';
 import { analyzeVideo } from './analysis.js';
 import { buildTracks } from './tracking.js';
 import { buildPossession } from './possession.js';
-import { findShots, mergeShots } from './shots.js';
+import { doubtScorers, findShots, mergeShots } from './shots.js';
 import { labToRgb } from './colors.js';
 import { fmtDuration } from './saveFile.js';
 
@@ -190,6 +190,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     state.shotList = state.tracking ? mergeShots(state.found, state.shots, state.tracking) : [];
     const listed = state.result?.rim ? state.shotList : null; // リングを見張っていない解析では、前のとおり打つ姿勢から決める
     state.possession = state.tracking && buildPossession(state.result, state.tracking, state.edits, listed);
+    if (state.possession) state.shotList = doubtScorers(state.shotList, state.possession.runs);
     state.lastT = -1;
     update();
     listeners.forEach((f) => f());

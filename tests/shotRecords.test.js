@@ -1,7 +1,7 @@
 // シュートの直した記録・場所・集計のテスト
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { POINTS, addShot, changeShot, mergeShots, shotStats, zoneAt } from '../src/shots.js';
+import { POINTS, addShot, changeShot, doubtScorers, mergeShots, shotStats, zoneAt } from '../src/shots.js';
 
 const FPS = 3;
 // 選手のつながりを作る。path：時刻ごとの [x, y]（1つだけなら、ずっとそこにいる）。枠の名前は "枚目:何人目"
@@ -164,4 +164,47 @@ test('points: 2 inside, 3 outside, 1 for a free throw; in 3-on-3, 1 and 2', () =
   assert.deepEqual(points(undefined), [[6, 2, 3], { a: 8, b: 3 }]);
   assert.deepEqual(points(POINTS.normal), [[6, 2, 3], { a: 8, b: 3 }]);
   assert.deepEqual(points(POINTS.three), [[4, 1, 2], { a: 5, b: 2 }]);
+});
+
+// ---------- 入れたチームが、次もボールを持っている ----------
+// plays：[入れたチーム, 次に持った人 [入ってから何秒後, 何秒間, チーム] の並び, シュートの違う所] → 「？」が付いたか
+function doubted(...plays) {
+  const shots = [], runs = [];
+  plays.forEach(([team, next, change], i) => {
+    const hit = 20 * (i + 1);
+    shots.push({ id: `s${i}`, t: hit - 1, hit, team, label: 1, zone: 'in', made: true, sure: true, hand: false, ...change });
+    for (const [after, long, who] of next) runs.push({ chain: { team: who }, t0: hit + after, t1: hit + after + long });
+  });
+  return doubtScorers(shots, runs).map((s) => !s.sure);
+}
+const USUAL = [['a', [[2.5, 2, 'b']]], ['b', [[3, 1, 'a']]]]; // ふつうは、入れられたチームのボールになる
+
+test('a scorer is doubted when the same team has the ball next', () => {
+  assert.deepEqual(doubted(...USUAL, ['a', [[2.9, 3, 'a']]]), [false, false, true]);
+  assert.deepEqual(doubted(...USUAL, ['a', [[0.4, 3, 'a']]]), [false, false, true]); // 入ってすぐ拾って、そのまま持っている
+});
+
+test('only the first to hold the ball for a second, 1 to 5 seconds after the basket, counts', () => {
+  for (const next of [[[2, 0.7, 'a']], [[0.3, 1.2, 'a']], [[5.5, 3, 'a']], [[2, 1.5, 'b'], [3.5, 3, 'a']], []]) {
+    assert.deepEqual(doubted(...USUAL, ['a', next]), [false, false, false], JSON.stringify(next));
+  }
+  assert.deepEqual(doubted(...USUAL, ['a', [[1.2, 0.5, 'b'], [2, 2, 'a']]]), [false, false, true]);
+});
+
+test('free throws, misses and confirmed shots are not doubted', () => {
+  for (const change of [{ zone: 'ft' }, { made: false }, { made: null }, { hand: true }]) {
+    assert.deepEqual(doubted(...USUAL, ['a', [[2, 2, 'a']], change]), [false, false, false], JSON.stringify(change));
+  }
+});
+
+test('nobody is doubted when the scoring team usually keeps the ball', () => {
+  const keeps = ['b', [[2, 2, 'b']]];
+  assert.deepEqual(doubted(keeps, keeps, keeps), [false, false, false]);
+  assert.deepEqual(doubted(...USUAL, keeps, keeps), [false, false, false, false]);
+  assert.deepEqual(doubted(...USUAL, USUAL[0], keeps, keeps), [false, false, false, true, true]);
+  assert.deepEqual(doubted(keeps), [false]); // 1本だけでは、どちらの決まりか分からない
+});
+
+test('a shot that was already doubtful stays doubtful', () => {
+  assert.deepEqual(doubted(['a', [[2, 2, 'b']], { sure: false }], ...USUAL), [true, false, false]);
 });
