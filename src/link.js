@@ -26,6 +26,7 @@ const APPEAR_EDGE = 2; // コートや画面の端で現れる・消える
 const TEAM = 2.5; // 服の色とチームの食い違い
 const REF = 1.2; // AIが審判と見分けた人を選手とする・見分けていない人を無効とする
 const LOOK = 0.035; // パンツの色が違う2つの枠を同じ人とする（1組ごと）
+const NEAR_NOW = 1; // 手直しで入れ替える所を探すとき、いまから離れる（1秒ごと）
 
 const REACH = 2; // 次に見つかるまでに動ける距離は、足元のぶれ（m）と
 const RUN = 6; // 走る速さ（m/秒）の分まで
@@ -46,20 +47,25 @@ const overlap = (a, b) => {
 
 let memo = null; // 手直しのたびにつなぎ直さないよう、前の答えを覚えておく
 
-// → [{ pts: [{ fi, di, key, t, x, y, box }], team: 'a' | 'b' | 'ref' | 'none', clear: チームのはっきり度 }]
+// → {
+//   tracks: [{ pts: [{ fi, di, key, t, x, y, box }], team: 'a' | 'b' | 'ref' | 'none', clear: チームのはっきり度 }],
+//   swapPoint: 手直しで、2人をどこから先で入れ替えるかを選ぶ（下の swapPoint）
+// }
 export function linkPlayers(result, calibration, teams) {
   const people = findPeople(result, calibration);
   const sign = JSON.stringify([teams, people.map((list) => list.map((d) => [d.x, d.y]))]);
-  if (memo?.result !== result || memo.sign !== sign) memo = { result, sign, tracks: link(result, people, teams) };
-  return memo.tracks;
+  if (memo?.result !== result || memo.sign !== sign) {
+    const s = scoring(result, people);
+    memo = { result, sign, tracks: link(people, teams, s), swapPoint: (X, Y, now) => swapPoint(X, Y, now, s) };
+  }
+  return memo;
 }
 
-function link(result, people, teams) {
+function link(people, teams, s) {
   const all = people.flat();
   let samples = {};
   for (const k of ['a', 'b', 'ref']) samples[k] = (teams[k] || []).map((s) => colorsOf(Array.isArray(s) ? { c: s } : s)); // 古い形（色だけ）にも対応
   judgeTeams(all, samples);
-  const s = scoring(result, people);
   let tracks = improve(firstLinks(people, s), s);
   samples = learnColors(tracks, samples);
   if (samples) {
@@ -239,6 +245,28 @@ function scoring({ frames, fps }, people) {
 function canReach(a, b) {
   const dt = b.t - a.t, dx = b.x - a.x, dy = b.y - a.y, r = REACH + RUN * dt;
   return dt <= MAX_LOST_SEC && dx * dx + dy * dy <= r * r;
+}
+
+// ---------- 手直し ----------
+// X と Y（2人の枠を時刻順に並べたもの。tracks の中の枠）を、now コマ目までのどこから先で入れ替えると、いちばん自然につながるか
+function swapPoint(X, Y, now, s) {
+  // H の先頭 i 個のあとに、T の j 個目から先をつないだときの、継ぎ目の点数
+  const seam = (H, i, T, j) => {
+    const a = H[i - 1], b = T[j];
+    if (!a || !b) return a ? s.end(a) : b ? s.start(b) : 0;
+    const next = T[j + 1] ? s.link(a, b, T[j + 1]) : 0;
+    return canReach(a, b) ? s.link(H[i - 2] || null, a, b) + next : s.end(a) + s.start(b) + next;
+  };
+  let best = now, least = Infinity;
+  for (let f = now, x = X.length, y = Y.length; f > X[0].fi; f--) {
+    while (x > 0 && X[x - 1].fi >= f) x--;
+    while (y > 0 && Y[y - 1].fi >= f) y--;
+    if (y === Y.length) continue;
+    const worse = seam(X, x, Y, y) + seam(Y, y, X, x) - seam(X, x, X, x) - seam(Y, y, Y, y); // 入れ替えると、どれだけ不自然になるか
+    const cost = worse + (NEAR_NOW * (now - f)) / s.fps;
+    if (cost < least) { least = cost; best = f; }
+  }
+  return best;
 }
 
 // ---------- 1. 最初の答え ----------

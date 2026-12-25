@@ -41,13 +41,37 @@ function limitTeams(chains, frames) {
   }
 }
 
+// 入れ替わりの手直し（edits の prev＝「この枠の人の、ひとつ前の枠はこれ」）に合わせて、つながりを入れ替える。
+// もう同じ人としてつながっていれば何もしないので、位置合わせやチームの色を直してつなぎ方が変わっても使える
+function joinByHand(tracks, edits) {
+  const keys = Object.keys(edits).filter((key) => edits[key].prev).sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+  if (!keys.length) return tracks;
+  const list = tracks.map((c) => ({ ...c }));
+  const find = (key) => {
+    const c = list.find(({ pts }) => pts.some((p) => p.key === key));
+    return c && { c, i: c.pts.findIndex((p) => p.key === key) };
+  };
+  for (const key of keys) {
+    const before = find(edits[key].prev), after = find(key);
+    if (!before || !after || before.c === after.c) continue;
+    const P = before.c.pts, Q = after.c.pts, j = after.i;
+    let i = before.i + 1;
+    // 間にある枠は、もう1人のもの。その人にも同じ時刻の枠があるときは、そのままにする
+    if (j > 0 && P[i]?.fi <= Q[j - 1].fi) while (P[i]?.fi < Q[j].fi) i++;
+    before.c.pts = P.slice(0, i).concat(Q.slice(j));
+    after.c.pts = Q.slice(0, j).concat(P.slice(i));
+  }
+  return list.filter((c) => c.pts.length);
+}
+
 export function buildTracks(result, calibration, teams, edits) {
   const fps = result.fps;
   const dt = 1 / fps;
 
   // ---------- 1. 同じ人どうしのつながりに、手直しを重ねる ----------
+  const { tracks, swapPoint } = linkPlayers(result, calibration, teams);
   const chains = [];
-  for (const { pts: found, team, clear } of linkPlayers(result, calibration, teams)) {
+  for (const { pts: found, team, clear } of joinByHand(tracks, edits)) {
     const pts = [];
     for (const { fi, di, key, t, x, y, box } of found) {
       const e = edits[key] || {};
@@ -138,10 +162,36 @@ export function buildTracks(result, calibration, teams, edits) {
   // 作戦盤に出すか：コートの中にいる間だけ（作戦盤で動かせる範囲 ±0.5m より少し広く見る）
   const onBoard = (c, p) => insideCourt(p.x, p.y, c.edited ? 0.6 : BOARD_MARGIN);
 
+  const frameAt = (t) => result.frames.reduce((best, f, i) => (Math.abs(f.t - t) < Math.abs(result.frames[best].t - t) ? i : best), 0);
+  const sameTeam = (c) => chains.filter((o) => o.team === c.team && o.label != null);
+
   return {
     chains,
     keyToChain,
     visible,
+    // 時刻 t より前に出ていた、同じチームのほかの番号
+    numbersBefore(chain, t) {
+      const now = frameAt(t);
+      const list = sameTeam(chain).filter((c) => c.label !== chain.label && c.pts[0].fi < now);
+      return [...new Set(list.map((c) => c.label))].sort((a, b) => a - b);
+    },
+    // 時刻 t に見えている chain の人が、重なる前は n 番だったとき：直前に重なった所から先だけ、2つの番号を入れ替える
+    // → { t: 入れ替える時刻, edits: [[枠, その枠に足す手直し], …] }
+    fixSwap(chain, n, t) {
+      const boxes = (label) => sameTeam(chain).filter((c) => c.label === label).flatMap((c) => c.pts).sort((a, b) => a.fi - b.fi);
+      const found = new Map(tracks.flatMap((c) => c.pts).map((p) => [p.key, p]));
+      const X = boxes(n), Y = boxes(chain.label);
+      const f = swapPoint(X.map((p) => found.get(p.key)), Y.map((p) => found.get(p.key)), frameAt(t));
+      const change = new Map();
+      for (const p of X) change.set(p.key, { team: chain.team, label: p.fi < f ? n : chain.label });
+      for (const p of Y) change.set(p.key, { team: chain.team, label: p.fi < f ? chain.label : n });
+      // f の直前の枠から、もう1人の f 以降の枠へ続くようにする
+      for (const [one, other] of [[X, Y], [Y, X]]) {
+        const last = one.filter((p) => p.fi < f).pop(), next = other.find((p) => p.fi >= f);
+        if (last && next) change.get(next.key).prev = last.key;
+      }
+      return { t: result.frames[f].t, edits: [...change] };
+    },
     // その時刻の動画上の枠（解析した時刻の間は、前後の枠をなめらかにつなぐ）
     boxesAt(t) {
       const out = [];

@@ -201,3 +201,122 @@ test('odd positions while the court points are being dragged do not freeze or br
     assert.deepEqual(keys.map((k) => marks(tr, k)), [['a1'], ['b1']]);
   }
 });
+
+// ---------- 途中からの入れ替わりを手で直す ----------
+// 左右から近づき、mids コマ目に真ん中で重なって（hide の人はそのとき隠れる）、来た方へ戻る。動きだけでは、すれ違ったように見える
+const turnBack = (x0, dir, mids, hide = false) => (f) => (hide && mids.includes(f) ? null
+  : { x: x0 + dir * 0.5 * Math.max(0, ...mids.map((m) => 4 - Math.abs(f - m))), y: 5 });
+const frameOf = (key) => parseInt(key, 10);
+const at = (keys, f) => keys.find((k) => frameOf(k) === f);
+const from = (keys, f) => keys.filter((k) => frameOf(k) >= f);
+const until = (keys, f) => keys.filter((k) => frameOf(k) <= f);
+const markOf = (tr, key) => marks(tr, [key])[0];
+const numberOf = (tr, key) => tr.keyToChain.get(key).label;
+// 画面の「入れ替わりを直す」と同じこと：枠 key の人は、重なる前は n 番だった。直したあとの edits を返す
+function correct(result, edits, key, n) {
+  const tr = buildTracks(result, calibration, teams, edits);
+  const out = { ...edits };
+  for (const [k, e] of tr.fixSwap(tr.keyToChain.get(key), n, frameOf(key) / 3).edits) out[k] = { ...out[k], ...e };
+  return out;
+}
+
+test('a swap is corrected from the overlap, however late it is noticed', () => {
+  const { result, keys: [left, right] } = scene([turnBack(3, 1, [20]), turnBack(7, -1, [20], true)], 48);
+  const auto = buildTracks(result, calibration, teams, {});
+  const l = markOf(auto, left[0]), r = markOf(auto, right[0]);
+  assert.deepEqual([markOf(auto, at(left, 40)), markOf(auto, at(right, 40))], [r, l]); // 自動では、重なった所から入れ替わる
+  for (const noticed of [23, 32, 44]) {
+    const tr = buildTracks(result, calibration, teams, correct(result, {}, at(left, noticed), numberOf(auto, left[0])));
+    assert.deepEqual([marks(tr, left), marks(tr, right)], [[l], [r]], `${noticed}コマ目で直す`);
+  }
+});
+
+test('the time of a correction is the time of the overlap', () => {
+  const { result, keys: [left] } = scene([turnBack(3, 1, [20]), turnBack(7, -1, [20], true)], 48);
+  const tr = buildTracks(result, calibration, teams, {});
+  const { t } = tr.fixSwap(tr.keyToChain.get(at(left, 40)), numberOf(tr, left[0]), 40 / 3);
+  assert.ok(Math.abs(t - 20 / 3) < 0.5, `${t}秒`);
+});
+
+test('a player can be given the number of someone who is out of sight', () => {
+  // 1人は、すれ違った所で見えなくなる。続けて見えている人が、ほんとうはその人だったと直す
+  const { result, keys: [seen, gone] } = scene([(f) => ({ x: 3 + f * 0.25, y: 5 }), (f) => (f < 8 ? { x: 5, y: 5 } : null)], 40);
+  const auto = buildTracks(result, calibration, teams, {});
+  const s = markOf(auto, seen[0]), g = markOf(auto, gone[0]);
+  assert.deepEqual(marks(auto, seen), [s]);
+  const tr = buildTracks(result, calibration, teams, correct(result, {}, at(seen, 25), numberOf(auto, gone[0])));
+  assert.deepEqual([marks(tr, until(seen, 5)), marks(tr, until(gone, 5)), marks(tr, from(seen, 11))], [[s], [g], [g]]);
+  assert.equal(tr.keyToChain.get(gone[0]), tr.keyToChain.get(at(seen, 25))); // 1人としてつながる（表の行も1つになる）
+});
+
+test('two overlaps can be corrected in either order', () => {
+  const { result, keys: [left, right] } = scene([turnBack(3, 1, [12, 32]), turnBack(7, -1, [12, 32], true)], 48);
+  const auto = buildTracks(result, calibration, teams, {});
+  const now = (edits, f) => numberOf(buildTracks(result, calibration, teams, edits), at(left, f));
+  const apart = (keys) => keys.filter((k) => ![12, 32].includes(frameOf(k))); // 枠が1つしかない瞬間は、どちらの人とも言えない
+  assert.notEqual(now({}, 9), now({}, 15)); // 自動では、どちらの重なりでも入れ替わる
+  assert.notEqual(now({}, 29), now({}, 35));
+  for (const order of [[12, 32], [32, 12]]) {
+    let edits = {};
+    for (const mid of order) edits = correct(result, edits, at(left, mid + 3), now(edits, mid - 3)); // 重なる前と同じ番号にする
+    const tr = buildTracks(result, calibration, teams, edits);
+    assert.deepEqual([marks(tr, apart(left)), marks(tr, apart(right))], [[markOf(auto, left[0])], [markOf(auto, right[0])]], order.join('→'));
+  }
+});
+
+test('a correction stays right when everyone is linked again', () => {
+  const people = [turnBack(3, 1, [20]), turnBack(7, -1, [20], true)];
+  const { result, keys: [left, right] } = scene(people, 48);
+  const auto = buildTracks(result, calibration, teams, {});
+  const edits = correct(result, {}, at(left, 30), numberOf(auto, left[0]));
+  const same = (tr, why) => assert.deepEqual([marks(tr, left), marks(tr, right)], [[markOf(auto, left[0])], [markOf(auto, right[0])]], why);
+  same(buildTracks(result, calibration, { ...teams, a: [{ c: RED }, { c: [48, 58, 38] }] }, edits), 'チームの色を足す');
+  same(buildTracks(result, { videoToCourt: ({ x, y }) => ({ x: x / 95, y: y / 105 }) }, teams, edits), '位置合わせを直す');
+  // もう正しくつながっているときは、何も入れ替えない
+  const shorts = scene(people.map((path, i) => (f) => { const p = path(f); return p && { ...p, c2: i ? BLACK : WHITE }; }), 48);
+  same(buildTracks(shorts.result, calibration, teams, edits), 'パンツの色で、はじめから正しくつながる');
+});
+
+test('a correction also changes the number of someone found later with one of the two numbers', () => {
+  const { result, keys: [seen, gone, later] } = scene([
+    (f) => ({ x: 3 + f * 0.25, y: 5 }),
+    (f) => (f < 8 ? { x: 5, y: 5 } : null),
+    (f) => (f < 26 ? null : { x: 6, y: 11 }), // あとから見つかり、空いていた番号が付く
+  ], 40);
+  const auto = buildTracks(result, calibration, teams, {});
+  const s = markOf(auto, seen[0]), g = markOf(auto, gone[0]);
+  assert.deepEqual(marks(auto, later), [g]);
+  const tr = buildTracks(result, calibration, teams, correct(result, {}, at(seen, 20), numberOf(auto, gone[0])));
+  assert.deepEqual([marks(tr, from(seen, 11)), marks(tr, later)], [[g], [s]]);
+});
+
+test('a correction works for a player whose team was set by hand', () => {
+  const { result, keys: [left, right] } = scene([(f) => ({ x: 3 + f * 0.5, y: 5 }), (f) => ({ x: 5.5, y: 5 + Math.max(0, f - 5) * 0.2, c: BLUE })], 24);
+  const byHand = Object.fromEntries(right.map((k) => [k, { team: 'a', label: 2 }]));
+  const tr = buildTracks(result, calibration, teams, correct(result, byHand, at(left, 15), 2));
+  assert.deepEqual([marks(tr, until(left, 3)), marks(tr, until(right, 3))], [['a1'], ['a2']]);
+  assert.deepEqual([marks(tr, from(left, 9)), marks(tr, from(right, 9))], [['a2'], ['a1']]);
+});
+
+test('a correction never puts two boxes of the same moment into one player', () => {
+  // 位置合わせを直してつなぎ方が変わり、直した2つの枠の間に、どちらの人にも枠があるとき
+  const { result, keys: [left, right] } = scene([() => ({ x: 3, y: 5 }), () => ({ x: 7, y: 5 })], 30);
+  const tr = buildTracks(result, calibration, teams, { [at(left, 20)]: { prev: at(right, 10) } });
+  for (const c of tr.chains) assert.equal(new Set(c.pts.map((p) => p.fi)).size, c.pts.length);
+  assert.equal(tr.keyToChain.size, left.length + right.length);
+  assert.equal(tr.keyToChain.get(at(right, 10)), tr.keyToChain.get(at(left, 20)));
+});
+
+test('only the numbers of teammates seen before now can be chosen', () => {
+  const { result, keys } = scene([
+    () => ({ x: 2, y: 3 }),
+    () => ({ x: 5, y: 3 }),
+    (f) => (f < 6 ? { x: 8, y: 3 } : null), // もう見えない人も選べる
+    (f) => (f < 20 ? null : { x: 11, y: 12 }), // あとから来る人は、来るまで選べない
+    () => ({ x: 13, y: 3, c: BLUE }),
+  ], 30);
+  const tr = buildTracks(result, calibration, teams, Object.fromEntries(keys[3].map((k) => [k, { label: 9 }])));
+  const me = tr.keyToChain.get(keys[1][0]), others = [keys[0][0], keys[2][0]].map((k) => numberOf(tr, k)).sort();
+  assert.deepEqual(tr.numbersBefore(me, 4), others);
+  assert.deepEqual(tr.numbersBefore(me, 9), [...others, 9]);
+});
