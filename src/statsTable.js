@@ -1,11 +1,11 @@
-// 選手ごとの数字の表。見出しを押すと並べ替え、行を押すとその選手を選ぶ（「走った距離」などの表と、シュートの表で使う）
+// 選手ごとの数字の表。見出しを押すと並べ替え、行を押すとその選手を選ぶ（「走った距離」などの表と、スタッツの表で使う）
 
 export const TEAM_NAME = { a: '赤', b: '青' };
 export const playerName = (team, label) => `${TEAM_NAME[team]}${label ?? '?'}`;
 
-// columns：番号のあとに並べる列 [{ title, text: (row) => 文字, value: (row) => 並べ替えに使う数 }]
+// columns：番号のあとに並べる列 [{ title, text: (row) => 文字（小さく添える所は note で）, value: (row) => 並べ替えに使う数 }]
 // onSelect：行を押したとき、選手（"a3" など）を渡す
-// → draw({ rows: [{ team, label, … }], columns, selected, empty: 行がないときの案内 })
+// → draw({ rows: [{ team, label, … }], totals: チームの合計の行（なくてもよい）, columns, selected, empty: 行がないときの案内 })
 export function createStatsTable(table, onSelect) {
   const sort = { title: '番号', dir: 1 };
   const number = { title: '番号', text: (r) => playerName(r.team, r.label), value: (r) => (r.team === 'a' ? 0 : 1000) + (r.label ?? 999) };
@@ -44,17 +44,27 @@ export function createStatsTable(table, onSelect) {
     }
     const thead = document.createElement('thead');
     thead.append(head);
-    table.replaceChildren(thead, body);
+    const foot = document.createElement('tfoot'); // 並べ替えても、いつも下に出す
+    for (const r of next.totals ?? []) {
+      const tr = document.createElement('tr');
+      tr.className = `team-${r.team}`;
+      tr.append(cell('td', `${TEAM_NAME[r.team]} 合計`), ...next.columns.map((c) => cell('td', c.text(r))));
+      foot.append(tr);
+    }
+    table.replaceChildren(thead, body, foot);
   }
   return draw;
 }
 
-function cell(tag, text, cls = '') {
+function cell(tag, content, cls = '') {
   const e = document.createElement(tag);
-  e.textContent = text;
+  e.append(...[content].flat());
   if (cls) e.className = cls;
   return e;
 }
+
+// 数字のうしろに、小さく添える文字
+export const note = (text) => cell('small', text);
 
 // チームの合計。texts：{ a: 文字, b: 文字 }（出さないチームは入れない）
 export function drawTotals(box, texts) {

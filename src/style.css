@@ -128,7 +128,7 @@ body {
 body:not([data-screen="prep"]) :is(#steps, .prep-tools, .manual-tools),
 body:not([data-screen="fix"]) .fix-tools,
 body:not([data-screen="scene"]) :is(.scene-tools, .scene-buttons, .ball-band, #scene-card, #point-rule) { display: none; }
-/* 「シュート」を出しているとき（main の data-shots）は、表・ボールの帯・選手の印の代わりに、シュートのものを出す */
+/* 「スタッツ」を出しているとき（main の data-shots）は、表・ボールの帯・選手の印の代わりに、シュートのものを出す */
 main[data-shots] :is(#scene-card, .ball-band),
 main:not([data-shots]) #shot-bar,
 main:not([data-shots="list"]) #shot-list,
@@ -162,6 +162,9 @@ main.mode-court .video-pane { display: none; }
   #steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   [data-screen="scene"] .video-pane { flex: 0 0 52%; }
   body .stats-card { max-height: min(270px, 60%); }
+  /* シュートを1本ずつ確かめている間は、動画を大きく見せる */
+  [data-screen="scene"] main[data-shots="card"] .video-pane { flex-basis: 60%; }
+  main[data-shots="card"] #shot-bar { display: none; }
 }
 
 /* ---------- 動画 ---------- */
@@ -405,6 +408,10 @@ table.stats tbody tr { cursor: pointer; }
 table.stats tr.team-a td:first-child, .stats-totals .team-a { color: var(--team-a); font-weight: 700; }
 table.stats tr.team-b td:first-child, .stats-totals .team-b { color: var(--team-b); font-weight: 700; }
 table.stats tr.sel td { background: #fff3b0; }
+table.stats td small { display: inline-block; min-width: 40px; font-size: 12px; font-weight: 400; color: var(--sub); }
+table.stats tfoot td { position: sticky; bottom: 0; background: #f6f6f7; font-weight: 700; } /* チームの合計。表を動かしても、いつも下に見える */
+table.stats tfoot tr:nth-last-child(2) td { bottom: 28px; }
+table.stats tfoot tr:first-child td { box-shadow: inset 0 1px var(--line), inset 0 -1px #f0f0ee; }
 table.stats td.empty-note { text-align: left; color: var(--sub); white-space: normal; padding: 12px; }
 .stats-totals { display: flex; gap: 16px; padding: 6px 10px 0; font-size: 14px; border-top: 1px solid var(--line); }
 .stats-totals span:last-child { display: flex; gap: 14px; }
@@ -445,14 +452,14 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
 .ball-none { color: var(--sub); align-self: center; }
 #court .ball-dot { fill: #ff8c00; stroke: #fff; stroke-width: 0.06; }
 
-/* 分析：シュート */
+/* 分析：スタッツ */
 #shot-bar { display: flex; align-items: center; gap: 14px; padding-bottom: 8px; font-size: 14px; color: var(--sub); }
 #shot-bar > * { flex: none; }
 #shot-check { margin-left: auto; }
 .shot-key { display: flex; align-items: center; gap: 5px; }
 .shot-key svg { width: 18px; height: 18px; fill: #fff; stroke: #444; stroke-width: 0.16; stroke-linecap: round; }
-#shot-table :is(th, td):not(:first-child) { padding-left: 5px; } /* 7列を、動画の横の幅に収める */
-#shot-table :is(th, td):not(:last-child) { padding-right: 5px; }
+#shot-table :is(th, td):not(:first-child) { padding-left: 4px; } /* 9列を、動画の横の幅に収める */
+#shot-table :is(th, td):not(:last-child) { padding-right: 4px; }
 .shot-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .shot-foot .btn { flex: none; margin: 4px 10px 8px 0; font-size: 14px; }
 #shot-note { white-space: pre-line; }
@@ -466,10 +473,15 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
 .shot-title b + b:not(:empty) { margin-left: 14px; }
 .shot-title small { display: block; font-size: 13px; color: var(--sub); }
 #shot-score:not(:empty) { margin-left: 12px; font-weight: 700; }
-.shot-title .team-a { color: var(--team-a); }
-.shot-title .team-b { color: var(--team-b); }
-.shot-body { min-height: 100px; display: grid; gap: 8px; align-content: space-between; } /* 中身が変わっても、動画の大きさが変わらないように */
+:is(.shot-title, .shot-credit) .team-a { color: var(--team-a); }
+:is(.shot-title, .shot-credit) .team-b { color: var(--team-b); }
+.shot-body { min-height: 161px; display: grid; gap: 8px; align-content: space-between; } /* 中身が変わっても、動画の大きさが変わらないように */
+.shot-credit { min-height: 53px; padding-top: 8px; border-top: 1px solid var(--line); }
+#credit-name { flex: none; font-size: 15px; font-weight: 600; }
+#credit-name.none { font-size: 14px; font-weight: 400; color: var(--sub); }
+#credit-who { flex: none; min-width: 46px; font-size: 16px; }
 .shot-acts .btn { flex: 1; padding: 0 4px; }
+#shot-help { gap: 14px; align-content: start; }
 #shot-ask { margin: 0; font-size: 15px; line-height: 1.45; }
 
 .shot-marks { --team: #6b6b6b; pointer-events: none; font-weight: 700; }

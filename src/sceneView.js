@@ -1,5 +1,5 @@
 // 場面の分析：場面を選んで、その間の選手ごとの数字（表）と、動いた線・ヒートマップ（作戦盤）を出す
-// （「シュート」を選んでいる間の表と印は shotView.js）
+// （「スタッツ」を選んでいる間の表と印は shotView.js）
 import { el } from './court.js';
 import { ballStats } from './possession.js';
 import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid } from './sceneStats.js';

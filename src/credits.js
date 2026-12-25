@@ -24,7 +24,7 @@ export function withCredits(shots, runs, tracking) {
 }
 
 function creditOf(s, before, next, runs, tracking) {
-  if (s.made == null) return null;
+  if (s.made == null || (s.made && !s.team)) return null;
   if (s.zone === 'ft' && (s.made || (next?.zone === 'ft' && samePlayer(next, s) && next.t - s.t <= FT_NEXT))) return null;
   const kind = s.made ? 'ast' : 'reb', hand = chosen(s, kind, tracking);
   const { chain = null, t = null, none = false, sure } = hand ?? (s.made ? assist : rebound)(s, before, next, runs);
@@ -57,7 +57,7 @@ function rebound(s, before, next, runs) {
 
 function assist(s, before, next, runs) {
   const i = ownRun(s, runs), own = runs[i], from = runs[i - 1]; // from：その前に持っていた人
-  if (!own || !s.team) return UNKNOWN;
+  if (!own) return UNKNOWN;
   const none = { none: true, sure: s.sure };
   if (s.t - own.t0 > AST_HOLD + EPS) return none;
   if (!from) return UNKNOWN;

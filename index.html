@@ -134,16 +134,15 @@
         <div class="stats-totals"><span>チーム合計</span><span id="scene-totals"></span></div>
         <p class="stats-note">相手との距離は、一番近い相手との平均。番号とボールは自動で、間違うことがあります。</p>
       </div>
-      <!-- 分析（シュート）：選手ごとの本数 -->
+      <!-- 分析（スタッツ）：選手ごとの得点・シュート・リバウンド・アシスト -->
       <div id="shot-list" class="stats-card">
         <div class="stats-scroll"><table id="shot-table" class="stats"></table></div>
-        <div class="stats-totals"><span>チーム合計</span><span id="shot-totals"></span></div>
         <div class="shot-foot">
           <p id="shot-note" class="stats-note"></p>
           <button id="shot-add" class="btn">＋ シュートを足す</button>
         </div>
       </div>
-      <!-- 分析（シュート）：開いた1本を確かめて直す -->
+      <!-- 分析（スタッツ）：開いた1本を確かめて直す -->
       <div id="shot-card">
         <div class="shot-row">
           <button id="shot-prev" class="btn">前へ</button>
@@ -169,6 +168,14 @@
             <button id="shot-ok" class="btn primary"></button>
             <button id="shot-change" class="btn">打った人を変える</button>
             <button id="shot-off" class="btn">シュートではない</button>
+          </div>
+          <!-- 外れたシュートのリバウンド・入ったシュートのアシスト -->
+          <div class="shot-row shot-acts shot-credit">
+            <span id="credit-name"></span>
+            <b id="credit-who"></b>
+            <button id="credit-ok" class="btn primary">合っている</button>
+            <button id="credit-change" class="btn"></button>
+            <button id="credit-none" class="btn">なし</button>
           </div>
         </div>
         <!-- 人をタップしてもらうとき・一覧から消したあと -->
@@ -202,7 +209,7 @@
         <div class="seg" id="scene-draw">
           <button data-v="trail">動いた線</button>
           <button data-v="heat">ヒートマップ</button>
-          <button data-v="shots">シュート</button>
+          <button data-v="shots">スタッツ</button>
           <button data-v="none">なし</button>
         </div>
         <span id="scene-range"></span>
@@ -215,7 +222,7 @@
         <b>ボール</b>
         <div id="ball-parts"></div>
       </div>
-      <!-- 分析（シュート）：どこからどこまでを出すか、印の見方、確かめるボタン -->
+      <!-- 分析（スタッツ）：どこからどこまでを出すか、印の見方、確かめるボタン -->
       <div id="shot-bar">
         <div class="seg" id="shot-range">
           <button data-v="all">動画全体</button>

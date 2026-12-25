@@ -61,7 +61,7 @@ const analysis = setupAnalysis({
   calibration,
 });
 
-// ---------- 分析：シュート ----------
+// ---------- 分析：スタッツ ----------
 const buttons = (id) => [...$(id).querySelectorAll('button')];
 const shotView = setupShotView({
   video: $('video'),
@@ -74,7 +74,6 @@ const shotView = setupShotView({
     ruleBtns: buttons('point-rule'),
     check: $('shot-check'),
     table: $('shot-table'),
-    totals: $('shot-totals'),
     note: $('shot-note'),
     add: $('shot-add'),
     who: $('shot-who'),
@@ -92,6 +91,11 @@ const shotView = setupShotView({
     ok: $('shot-ok'),
     change: $('shot-change'),
     off: $('shot-off'),
+    creditName: $('credit-name'),
+    creditWho: $('credit-who'),
+    creditOk: $('credit-ok'),
+    creditChange: $('credit-change'),
+    creditNone: $('credit-none'),
     help: $('shot-help'),
     ask: $('shot-ask'),
     earlier: $('shot-earlier'),
