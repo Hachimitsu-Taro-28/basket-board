@@ -634,7 +634,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       if (score < bestScore) { best = chain; bestScore = score; }
     });
     if (state.mode === 'scene') {
-      if (best && onPick) onPick(best);
+      if (onPick) onPick(best);
       return;
     }
     if (best) openMenu(best, e.clientX, e.clientY);

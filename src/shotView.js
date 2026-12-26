@@ -7,7 +7,7 @@ import { fmtDuration } from './saveFile.js';
 import { labelSpots } from './shotLabels.js';
 import { attackStats, countedAttack, endShot } from './attacks.js';
 import { addLoss, changeLoss } from './losses.js';
-import { POINTS, addShot, changeShot, countedIn, isUnsure, shotStats } from './shots.js';
+import { POINTS, addShot, changeShot, choicesAt, countedIn, isUnsure, nearest, shotStats } from './shots.js';
 import { attackTitle, createAttackView } from './attackView.js';
 import { columnTitle, statColumns } from './statColumns.js';
 import { TEAM_NAME, createStatsTable, playerName } from './statsTable.js';
@@ -26,7 +26,7 @@ const ASK = {
   loser: '失った人を、動画か作戦盤でタップしてください。失った瞬間に合わせると、攻撃の区切りも正しくなります。',
   add: '打った瞬間に動画を合わせて、打った人を、動画か作戦盤でタップしてください。',
   addLoss: '失った瞬間に動画を合わせて、失った人を、動画か作戦盤でタップしてください。',
-  reb: 'リバウンドを取った人を、動画か作戦盤でタップしてください。だれも取らずに外へ出た・笛が鳴ったときは、ボールをもらったチームを押してください。',
+  reb: 'リバウンドを取った人を、動画か作戦盤でタップしてください。だれも取らずに外へ出た・笛が鳴ったら、ボールをもらったチームを押します。',
   ast: '打つ前に、最後にパスをした人を、動画か作戦盤でタップしてください。',
   stl: 'ボールを取った人を、動画か作戦盤でタップしてください。',
 };
@@ -69,7 +69,7 @@ const playerOf = (s) => (s.label == null ? null : s.team + s.label); // "a3" な
 const rowOf = (id) => ({ team: id[0], label: id.length > 1 ? JSON.parse(id.slice(1)) : undefined });
 const teamName = (team) => `${TEAM_NAME[team]}チーム`;
 // その時刻にいちばん近い、その人の枠
-const boxAt = (chain, t) => chain.pts.reduce((p, q) => (Math.abs(q.t - t) < Math.abs(p.t - t) ? q : p)).key;
+const boxAt = (chain, t) => nearest(chain, t).key;
 const creditUnsure = (s) => !!s.credit && !s.credit.sure;
 
 // showVideo：「作戦盤だけ」のとき、動画も出す　stopLoop：場面のくり返し再生を止める　followAttack：開いた攻撃を、選んだ場面にもする
@@ -255,7 +255,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     ui.count.textContent = ask ? ASK_TITLE[ask] ?? '' : `${st.of && `${st.of}の `}${st.order.indexOf(st.id) + 1} / ${st.order.length}${st.unit}`;
     renderScore(ask || removed ? null : s);
     for (const b of [ui.prev, ui.next, ui.again, ui.close]) b.hidden = !!ask;
-    ui.cancel.hidden = !ask;
+    for (const b of [ui.earlier, ui.later, ui.cancel]) b.hidden = !ask;
     ui.prev.disabled = neighbor(-1) === undefined;
     ui.next.disabled = neighbor(1) === undefined;
     ui.again.disabled = !s;
@@ -282,10 +282,39 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
       renderCredit(s);
     } else {
       ui.ask.textContent = removed ? `「${removed.lost ? '失っていない' : 'シュートではない'}」として、一覧から消しました。` : st.refused || ASK[ask];
-      for (const b of [ui.earlier, ui.later]) b.hidden = !ask;
-      ui.creditTeams.hidden = ask !== 'reb';
       ui.undo.hidden = !removed;
+      ui.choices.hidden = !ask;
+      renderChoices();
     }
+  }
+  // 人を選んでもらう間：いま近くにいる選手の番号。相手と重なって枠がない人も、ここから選べる
+  let drawn = '';
+  function renderChoices() {
+    const { ask } = st;
+    if (!ask) return;
+    const list = choicesAt(analysis.tracking, video.currentTime).filter((q) => !mismatch(ask, q, current()));
+    const now = JSON.stringify([ask, list.map((q) => q.team + q.label)]);
+    if (now === drawn) return; // 押している途中に作り直すと、押せなくなるため、変わったときだけ
+    drawn = now;
+    const make = (tag, words, className, onClick) => {
+      const e = document.createElement(tag);
+      Object.assign(e, { className, textContent: words });
+      if (onClick) e.addEventListener('click', onClick);
+      return e;
+    };
+    const rows = ['a', 'b'].map((team) => {
+      const row = make('div', '', `shot-row team-${team}`), mine = list.filter((q) => q.team === team);
+      // だれも取らなかったリバウンドは、チームに付ける
+      if (ask === 'reb') row.append(make('button', teamName(team), 'btn whole', () => { st.ask = null; credit(team); }));
+      else if (mine.length) row.append(make('span', TEAM_NAME[team], ''));
+      row.append(...mine.map(({ label }) => make('button', String(label), 'btn', () => pickNumber(team, label))));
+      return row;
+    }).filter((row) => row.childNodes.length);
+    ui.choices.replaceChildren(...rows, make('small', '重なって枠がない人も、番号で選べます。', ''));
+  }
+  function pickNumber(team, label) {
+    const one = choicesAt(analysis.tracking, video.currentTime).find((q) => q.team === team && q.label === label);
+    if (one) pick(one.chain);
   }
   const nameOf = (s) => (s.label != null ? `${playerName(s.team, s.label)}${s.sure ? '' : '？'}` : s.lost ? `${TEAM_NAME[s.team]}（人が不明）` : '打った人が不明');
 
@@ -358,6 +387,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     st.clip = null;
     video.pause();
   });
+  video.addEventListener('seeked', renderChoices); // 近くにいる人は、時刻で変わる
   // 自分で別の所へ動かしたら、もう自動では止めない
   video.addEventListener('seeking', () => {
     const c = st.clip, t = video.currentTime;
@@ -422,7 +452,6 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
   const credit = (key) => change({ [current().credit.kind]: key });
   ui.creditOk.addEventListener('click', () => { const c = current().credit; credit(c.chain ? boxAt(c.chain, c.t) : c.team); });
   ui.creditNone.addEventListener('click', () => credit(null));
-  ui.teamBtns.forEach((b) => b.addEventListener('click', () => { st.ask = null; credit(b.dataset.v); }));
 
   // ---------- 人を変える・場面を足す（動画か作戦盤で、人をタップしてもらう） ----------
   function startAsking(what, t) {
@@ -446,6 +475,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     const { ask } = st;
     if (!ask) return;
     const refuse = (words) => { st.refused = words; render(); };
+    if (!chain) { refuse('そこには枠がありません。重なって見えない人は、下の番号で選べます。'); return; }
     const not = refusal(chain) || mismatch(ask, chain, current());
     if (not) { refuse(not); return; }
     // タップした時刻を、打った・失った時刻にする

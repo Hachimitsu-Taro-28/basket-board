@@ -46,17 +46,41 @@ export function freeThrowsAfter(shots, i) {
 // 番号の付いた、どちらかのチームの選手か（無効・不明・見間違いとして消した人は違う）
 export const isPlayer = (chain, tracking) => !!chain && (chain.team === 'a' || chain.team === 'b') && chain.label != null && tracking.visible(chain);
 
+// t 秒に人を選んでもらうときの、番号の一覧。相手と重なって、その時刻に見つかっていない人も入れる
+// → チームと番号の順の [{ team, label, chain, key: いちばん近い時刻の枠 }]
+const AWAY = 10; // 秒。これより長く見えていない人は入れない
+export function choicesAt(tracking, t) {
+  const found = new Map();
+  for (const chain of tracking.chains) {
+    if (!isPlayer(chain, tracking)) continue;
+    const p = nearest(chain, t), far = Math.abs(p.t - t), name = chain.team + chain.label;
+    if (far <= AWAY && !(found.get(name)?.far <= far)) found.set(name, { team: chain.team, label: chain.label, chain, key: p.key, far });
+  }
+  return [...found.values()].sort((p, q) => p.team.localeCompare(q.team) || p.label - q.label).map(({ far, ...one }) => one);
+}
+// その時刻にいちばん近い、その人の枠
+export const nearest = (chain, t) => chain.pts.reduce((p, q) => (Math.abs(q.t - t) < Math.abs(p.t - t) ? q : p));
+
+// chain の i 番目の枠の人が、t 秒にいた所。その時刻に見つかっていなければ、前後に見えた所の間とみる
+const HIDDEN = 0.4; // 秒。枠の時刻がこれより離れていれば、見つかっていない
+export function placeOf({ pts, sx, sy }, i, t) {
+  const k = pts[i].t < t ? i : i - 1, a = pts[k], b = pts[k + 1];
+  if (Math.abs(pts[i].t - t) <= HIDDEN || !a || !b) return { x: sx[i], y: sy[i] };
+  const r = (t - a.t) / (b.t - a.t);
+  return { x: sx[k] + (sx[k + 1] - sx[k]) * r, y: sy[k] + (sy[k + 1] - sy[k]) * r };
+}
+
 function withPlayer({ id, t, hit, by, zone, made, sure, hand, foul, reb, ast }, tracking) {
   const chain = tracking.keyToChain.get(by) ?? null;
   const i = chain ? chain.pts.findIndex((p) => p.key === by) : -1;
   const known = isPlayer(chain, tracking), taker = tracking.keyToChain.get(reb);
-  const x = chain ? chain.sx[i] : null, y = chain ? chain.sy[i] : null;
+  const { x, y } = chain ? placeOf(chain, i, t) : { x: null, y: null };
   const d = chain ? distToRim({ x, y }) : 0;
   return {
     id, t, by, chain, x, y, made, hand,
     hit: Math.max(t, hit ?? t + (shortest(d) + longest(d)) / 2), // 手で足したものは、距離からの目安
     team: known ? chain.team : null, label: known ? chain.label : null,
-    zone: zone ?? (chain ? zoneAt(chain, i) : null),
+    zone: zone ?? (chain ? zoneAt(chain, i, { x, y }) : null),
     sure: known && sure,
     taker: made !== false ? null : reb === 'a' || reb === 'b' ? reb : isPlayer(taker, tracking) ? taker.team : null,
     ...(foul !== undefined && { foul }), ...(reb !== undefined && { reb }), ...(ast !== undefined && { ast }),
@@ -86,9 +110,8 @@ const THREE_R = 6.75, THREE_SIDE = 6.6; // 3P線：リングからの距離と�
 const FT_LINE = { x: RIM.x, y: 5.95 }, FT_NEAR = 0.7; // フリースローを打つ所と、そこからの距離（m）
 const STILL_SEC = 2, STILL_M = 0.35; // フリースローの前は、この時間（秒）、この距離（m）より動いていない
 
-// 選手 chain の i 番目の枠の場所 → 'in'（3P線の内）/ 'out'（外）/ 'ft'（フリースロー）
-export function zoneAt({ pts, sx, sy }, i) {
-  const x = sx[i], y = sy[i];
+// 選手 chain の i 番目の枠の場所（at：その時刻に見つかっていないときの、推し量った場所）→ 'in'（3P線の内）/ 'out'（外）/ 'ft'（フリースロー）
+export function zoneAt({ pts, sx, sy }, i, { x, y } = { x: sx[i], y: sy[i] }) {
   if (Math.hypot(x - FT_LINE.x, y - FT_LINE.y) <= FT_NEAR) {
     const before = pts.map((p, k) => k).filter((k) => k <= i && pts[i].t - pts[k].t <= STILL_SEC + 0.01);
     const seen = pts[i].t - pts[before[0]].t;

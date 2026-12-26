@@ -152,7 +152,9 @@
       <div id="shot-card">
         <div class="shot-row">
           <button id="shot-prev" class="btn">前へ</button>
+          <button id="shot-earlier" class="btn">少し前</button>
           <div class="shot-title"><div><b id="shot-who"></b><b id="shot-time"></b></div><small><span id="shot-count"></span><span id="shot-score"></span></small></div>
+          <button id="shot-later" class="btn">少し後</button>
           <button id="shot-next" class="btn">次へ</button>
           <button id="shot-again" class="btn">もう一度</button>
           <button id="shot-close" class="btn">閉じる</button>
@@ -193,15 +195,9 @@
         <!-- 人をタップしてもらうとき・一覧から消したあと -->
         <div id="shot-help" class="shot-body">
           <p id="shot-ask" role="status"></p>
-          <div class="shot-row shot-acts">
-            <button id="shot-earlier" class="btn">少し前</button>
-            <button id="shot-later" class="btn">少し後</button>
-            <button id="shot-undo" class="btn">元に戻す</button>
-          </div>
-          <div id="credit-teams" class="shot-row shot-acts">
-            <button data-v="a" class="btn">赤チーム</button>
-            <button data-v="b" class="btn">青チーム</button>
-          </div>
+          <button id="shot-undo" class="btn">元に戻す</button>
+          <!-- 相手と重なって枠がない人を、番号で選ぶ（中身は shotView.js が作る） -->
+          <div id="shot-choices"></div>
         </div>
       </div>
     </section>

@@ -331,8 +331,10 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
   return {
     setOpen,
     // 動画か作戦盤で人をタップしたとき
+    // 動画か作戦盤で、人をタップしたとき（だれもいない所なら null）
     pick(chain) {
       if (st.draw === 'shots') shots.pick(chain);
+      else if (!chain) return;
       else toggleSelect(chain.team + chain.label);
     },
     stopLoop: () => { if (st.loop) setLoop(false); },

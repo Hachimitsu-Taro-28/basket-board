@@ -104,3 +104,10 @@ test('correcting a lost ball keeps what was seen then, and taking back one added
   assert.notEqual(addLoss(saved, { t: 13, team: 'b', by: null }).id, id);
   assert.deepEqual(changeLoss(saved, { id }, { off: true }), once);
 });
+
+test('a ball lost by a hidden player is placed between where they were seen before and after', () => {
+  const tr = people(), c = tr.chains.a2, keep = c.pts.map(({ t }) => t <= 5 || t >= 9);
+  for (const k of ['pts', 'sx', 'sy']) c[k] = c[k].filter((_, i) => keep[i]);
+  const [loss] = losses({ mark: { id: 'u1', t: 7, team: 'a', by: at(5, 'a2'), sure: true } }, { tr });
+  assert.deepEqual([loss.label, loss.t, Math.round(loss.x * 10) / 10, loss.y], [2, 7, 7, 2]);
+});

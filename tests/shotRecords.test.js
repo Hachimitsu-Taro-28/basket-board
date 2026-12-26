@@ -1,7 +1,7 @@
 // シュートの直した記録・場所・集計のテスト
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { POINTS, addShot, changeShot, countedIn, isUnsure, mergeShots, shotStats, zoneAt } from '../src/shots.js';
+import { POINTS, addShot, changeShot, choicesAt, countedIn, isUnsure, mergeShots, shotStats, zoneAt } from '../src/shots.js';
 
 const FPS = 3;
 // 選手のつながりを作る。path：時刻ごとの [x, y]（1つだけなら、ずっとそこにいる）。枠の名前は "枚目:何人目"
@@ -35,6 +35,37 @@ test('a free throw is a shot from the middle of the line after standing still', 
   assert.equal(zoneAt(player(0, { path: walking }), 8), 'in');
   assert.equal(zoneAt(player(0, { path: [[6.4, 6]] }), 8), 'in'); // 線の端
   assert.equal(zoneAt(player(0, { path: still }), 2), 'in'); // 現れたばかりで、止まっていたか分からない
+});
+
+// ---------- 見えていない選手 ----------
+// from〜to 秒の間、相手と重なって見つからなかった人
+function unseen(chain, from, to) {
+  const keep = chain.pts.map(({ t }) => t <= from || t >= to);
+  return { ...chain, ...Object.fromEntries(['pts', 'sx', 'sy'].map((k) => [k, chain[k].filter((_, i) => keep[i])])) };
+}
+const walk = Array.from({ length: 60 }, (_, i) => [7.5, 3 + i * 0.2]); // 1秒に0.6mずつ、リングから離れていく
+
+test('a player hidden at the moment of the shot can still be chosen by number', () => {
+  const hidden = unseen(player(0, { path: walk }), 5, 7), seen = player(1), other = player(2, { team: 'b', label: 3 });
+  const gone = player(3, { label: 4, n: 6 }), late = player(4, { label: 5, from: 45 }), ref = player(5, { team: 'ref', label: null });
+  const list = choicesAt(track([seen, hidden, other, gone, late, ref]), 6.1);
+  assert.deepEqual(list.map(({ team, label }) => team + label), ['a1', 'a2', 'a4', 'a5', 'b3']); // チームと番号の順
+  assert.deepEqual(list.map(({ chain, key }) => [chain, key].join()), [[hidden, '21:0'], [seen, '18:1'], [gone, '5:3'], [late, '45:4'], [other, '18:2']].map((q) => q.join())); // いちばん近い時刻の枠
+  assert.deepEqual(choicesAt(track([seen, gone, late]), 13).map((q) => q.label), [2, 5]); // ずっと前に見えなくなった人は出さない
+});
+
+test('the same number found twice is offered once, as the nearer one', () => {
+  const before = player(0, { n: 12 }), after = player(1, { label: 1, from: 30 });
+  assert.deepEqual(choicesAt(track([before, after]), 9).map(({ key }) => key), ['30:1']);
+  assert.deepEqual(choicesAt(track([before, after], [after]), 9).map(({ key }) => key), ['11:0']); // 見間違いの人は選べない
+});
+
+test('a shot by a hidden player is placed between where they were seen before and after', () => {
+  const tr = track([unseen(player(0, { path: walk }), 7, 11)]), [{ key }] = choicesAt(tr, 9.2);
+  const [s] = mergeShots([], addShot([], { t: 9.2, by: key }).saved, tr);
+  assert.equal(s.team + s.label, 'a1');
+  assert.ok(Math.abs(s.y - (3 + 9.2 * 0.6)) < 0.01, `${s.y}`);
+  assert.equal(s.zone, 'out'); // 見えなくなる前（7.2m）は3P線の内、打った所（8.5m）は外
 });
 
 // ---------- 自動の結果と、直した記録を合わせる ----------

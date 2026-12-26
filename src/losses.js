@@ -1,7 +1,7 @@
 // ボールを失った場面（ターンオーバー）と、取った人（スティール）。直した記録も（画面には触らない部分）
 //   失った人：相手が持つ直前に、いちばんボールに触れていた人　取った人：そのあと最初に触れていた、相手の人
 // 人が重なって取り合う場面なので、当たるのは10回に7回ほど。手で確かめるまでは、いつも「？」にする
-import { isPlayer } from './shots.js';
+import { isPlayer, nearest, placeOf } from './shots.js';
 
 const LOOK = 3; // 秒。相手が持つ前の、この間に触れていた人から選ぶ
 const FADE = 1; // 秒。離れた時刻ほど、軽く見る（この時間で約3分の1）
@@ -33,10 +33,10 @@ export function findLosses(attacks, { runs, touching }, tracking, fps) {
     const taker = mark?.stl === undefined ? (none ? { none } : firstTouch(other, held, taken))
       : mark.stl === null ? { none: true, sure: true } : chosen(teammate(playerAt(mark.stl, tracking), other), mark.stl);
     const t = loser.chain || mark ? loser.t : taker.t ?? held; // 失った人が分からなければ、取った人が触れた時刻
-    const by = mark ? mark.by : loser.key ?? null, at = loser.chain ? loser.chain.pts.findIndex((p) => p.key === by) : -1;
+    const by = mark ? mark.by : loser.key ?? null, { x, y } = loser.chain ? placeOf(loser.chain, loser.chain.pts.findIndex((p) => p.key === by), t) : { x: null, y: null };
     return {
       lost: true, attack, id: mark?.id ?? newName(`t${Math.round(held * fps)}`), t, hit: Math.max(t, taker.t ?? t),
-      by, ...who(loser.chain, team), x: loser.chain?.sx[at] ?? null, y: loser.chain?.sy[at] ?? null, sure: !!mark?.sure && !!loser.chain, hand: !!mark,
+      by, ...who(loser.chain, team), x, y, sure: !!mark?.sure && !!loser.chain, hand: !!mark,
       credit: { kind: 'stl', ...who(taker.chain, null), t: taker.t ?? null, none: !!taker.none, sure: !!taker.sure, hand: mark?.stl !== undefined },
     };
   });
@@ -76,7 +76,7 @@ export function findLosses(attacks, { runs, touching }, tracking, fps) {
   }
 }
 
-const boxAt = (chain, t) => chain.pts.reduce((p, q) => (Math.abs(q.t - t) < Math.abs(p.t - t) ? q : p)).key;
+const boxAt = (chain, t) => nearest(chain, t).key;
 const teammate = (chain, team) => (chain?.team === team ? chain : null);
 const chosen = (chain, key) => (chain ? { chain, t: chain.pts.find((p) => p.key === key).t, sure: true } : {});
 const who = (chain, team) => ({ chain: chain ?? null, team: chain?.team ?? team, label: chain?.label ?? null });
