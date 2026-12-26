@@ -85,12 +85,18 @@ test('a ring seen a little aside for a moment (a ball in front of it) does not m
 
 test('when the camera moves, the ring is followed at once', () => {
   assert.deepEqual(followed([0, 0, 12, 12, 30], [0, 0, 0, 0, 0]), [0, 0, 12, 12, 30]);
-  assert.deepEqual(followed([0, 0, 12, 12], [0, 0, null, 0]), [0, 0, 0, 12]); // 見えないあいだは、そのまま
+  assert.deepEqual(followed([0, 0, 12, 12], [0, 0, null, 0]), [0, 0, 12, 12]); // 見えないあいだも
 });
 
 test('a slow drift of the camera is followed after a while, too', () => {
   const cams = Array.from({ length: 24 }, (_, i) => i);
   followed(cams, cams.map(() => 0)).forEach((x, i) => close(x, cams[i], 8, `${i}`));
+});
+
+test('while the ring is not seen, it is followed with the wall behind it', () => {
+  const cams = [0, 0, 5, 12, 20, 24, 24], none = cams.map(() => null);
+  followed(cams, [0, ...none.slice(1)]).forEach((x, i) => close(x, cams[i], 1.5, `${i}枚目`));
+  assert.deepEqual(followed([0, 0, 0, 0], none), [0, 0, 0, 0]);
 });
 
 test('the picture around the ring comes with its place', () => {

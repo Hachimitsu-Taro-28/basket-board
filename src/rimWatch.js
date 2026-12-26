@@ -85,14 +85,19 @@ const area = (x, top, bottom) => ({ x0: Math.round(CX - x * PX), x1: Math.round(
 const NET = area(0.32, 0.05, 0.62);
 const SHIFT = 4; // カメラの小さな揺れは、この画素数までずらして合わせる
 
-// 比べる画素（ネットとその下は、揺れや落ちたボールで変わるので使わない）
-const FIXED = [];
-for (let y = 6; y < N - 6; y += 2) for (let x = 6; x < N - 6; x += 2) if (y < NET.y0 - 4 || x < NET.x0 - 12 || x >= NET.x1 + 12) FIXED.push((y * N + x) * 3);
+// 比べる画素を、every px ごとに選ぶ（ネットとその下は、揺れや落ちたボールで変わるので使わない）
+function background(every) {
+  const list = [];
+  for (let y = 6; y < N - 6; y += every) for (let x = 6; x < N - 6; x += every) if (y < NET.y0 - 4 || x < NET.x0 - 12 || x >= NET.x1 + 12) list.push({ x, y, i: (y * N + x) * 3 });
+  return list;
+}
+const FINE = background(2), COARSE = background(4), FIXED = FINE.map(({ i }) => i);
 const SHIFTS = [];
 for (let dy = -SHIFT; dy <= SHIFT; dy++) for (let dx = -SHIFT; dx <= SHIFT; dx++) SHIFTS.push({ dx, dy });
 SHIFTS.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
 
 const level = (p) => FIXED.reduce((sum, i) => sum + p[i] + p[i + 1] + p[i + 2], 0) / (3 * FIXED.length);
+const unlike = (a, i, b, j, light) => Math.min(120, Math.abs(a[i] - b[j] - light) + Math.abs(a[i + 1] - b[j + 1] - light) + Math.abs(a[i + 2] - b[j + 2] - light));
 
 // b を何画素ずらすと a にいちばん重なるか → { move: 並びの中での、ずれの数, least: そのときの違いの合計, far: ずらしきっても足りないか }
 function bestShift(a, b) {
@@ -102,18 +107,41 @@ function bestShift(a, b) {
     const move = (dy * N + dx) * 3;
     let sum = 0;
     for (let k = 0; k < FIXED.length && sum < least; k++) {
-      const i = FIXED[k], j = i - move;
-      sum += Math.min(120, Math.abs(a[i] - b[j] - light) + Math.abs(a[i + 1] - b[j + 1] - light) + Math.abs(a[i + 2] - b[j + 2] - light));
+      const i = FIXED[k];
+      sum += unlike(a, i, b, i - move, light);
     }
     if (sum < least) { least = sum; best = move; far = Math.max(Math.abs(dx), Math.abs(dy)) === SHIFT; }
   }
   return { move: best, least, far };
 }
 
+// 前のコマの絵 b から、カメラが何画素動いたか → { dx, dy }。大きく（MOVE 画素まで）動いても分かるように、粗く合わせてから細かく合わせる
+const MOVE = 16;
+function cameraMove(a, b) {
+  const light = level(a) - level(b);
+  const miss = (list, dx, dy) => { // ずらして重ねたときの、1か所あたりの違い（絵の外に出る所は数えない）
+    let sum = 0, n = 0;
+    for (const { x, y, i } of list) {
+      if (x - dx < 0 || x - dx >= N || y - dy < 0 || y - dy >= N) continue;
+      sum += unlike(a, i, b, i - (dy * N + dx) * 3, light);
+      n++;
+    }
+    return sum / n;
+  };
+  const best = (list, from, reach, step) => {
+    let top = from, least = miss(list, from.dx, from.dy);
+    for (let dy = from.dy - reach; dy <= from.dy + reach; dy += step) for (let dx = from.dx - reach; dx <= from.dx + reach; dx += step) {
+      const now = miss(list, dx, dy);
+      if (now < least) { least = now; top = { dx, dy }; }
+    }
+    return top;
+  };
+  return best(FINE, best(COARSE, { dx: 0, dy: 0 }, MOVE, 2), 1, 1);
+}
+
 // ---------- リングを追いかける ----------
-// ボールがリングに重なると、AIは少しずれた所にリングを見る。カメラが動いていないのに付いていくと、絵がずれてネットが揺れたように見えてしまう。
-// そこで、違う所に見えたときは、前のコマの絵と比べて、カメラが本当に動いたときだけ付いていく。
-// ゆっくり動いたときは絵の違いが小さくて分からないので、続けて同じ所に見えたときも付いていく
+// AIは、リングが小さいと見落とし、ボールが重なると少しずれた所に見る。そこで、カメラの動きは、まわりの絵を前のコマと比べて決める。
+// 絵より大きく動いたときと、少しずつずれて絵では分からないときは、AIの見た所に合わせる
 const RIM_MOVED = 0.1; // m。これより離れて見えたら、違う所とみる
 const SAME_PLACE = 3; // 続けてこの回数見えたら、付いていく
 
@@ -124,6 +152,11 @@ export function followRing(start, m) {
   const far = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) > RIM_MOVED * m;
   return (rims, picture) => {
     let small = picture(rim);
+    const { dx, dy } = before ? cameraMove(small, before) : { dx: 0, dy: 0 };
+    if (dx || dy) {
+      rim = { x: rim.x + (dx * m) / PX, y: rim.y + (dy * m) / PX };
+      small = picture(rim);
+    }
     const seen = chooseRim(rims, rim, m);
     if (seen && far(seen, rim)) {
       aside = [...aside.filter((p) => !far(p, seen)), seen];
@@ -134,7 +167,7 @@ export function followRing(start, m) {
         aside = [];
       }
     } else if (seen) aside = [];
-    if (seen || !before) before = small; // 見えなかったコマのあいだに動いたかもしれないので、見えたコマの絵を残しておく
+    before = small;
     return { rim, small };
   };
 }
