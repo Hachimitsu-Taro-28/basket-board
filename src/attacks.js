@@ -14,13 +14,12 @@ const SETTLE = 1.7; // 秒。攻めが替わってから、並び方が替わる
 const FT_WAIT = 10; // 秒。フリースローの前は、プレーが止まっている
 const FT_NEXT = 30; // 秒。次のフリースローまでがこれ以内なら、反則をもらったので、まだ同じ攻撃
 const LOOKS = 4; // 秒。ボールが見えなくても、並び方がこれだけ続けば、攻めていたとみる
-const MARK_REACH = 5; // 秒。手で「失っていない」とした時刻の、この前から次のシュートまでは、失ったことにしない
 const EPS = 1e-6;
 
 const TEAMS = ['a', 'b'];
 
 // runs：ボールを持っていた人の順番（possession.js）　shots：シュートの一覧（shots.js。リバウンドの credit は、手で選んだものだけを使う）　sideAt(t)：並び方がどちらの攻めに見えるか（attack.js）
-// marks：手で決めたこと [{ t, team, off }]（t に team がボールを失った。off なら、失っていない）
+// marks：手で決めたこと [{ t, team, off, from }]（t に team がボールを失った。off なら、from に始まった攻撃では失っていない）
 // → 時刻順の [{ team, t0, t1, shots: その間のシュート, end }]
 //   end：'in' 入った・'out' 外れて相手へ・'lost' シュートで終わらずに相手へ・'stop' 動画がそこで終わった
 //   'lost' には、held（最後に持っていた時刻）・taken（相手が持った時刻。なければ null）・mark（手で決めたもの。なければ undefined）も付く
@@ -55,9 +54,9 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
     if (at(s.hit) + 1 < n) against(taker(s), at(s.hit) + 1, NEVER);
   }
   const kept = [new Uint8Array(n), new Uint8Array(n)]; // 手で「失っていない」とした間
-  for (const { t, team, off } of marks) {
+  for (const { t, team, off, from } of marks) {
     const f = at(t);
-    if (off) kept[TEAMS.indexOf(team)].fill(1, at(t - MARK_REACH), at(shots.find((s) => s.hit > t)?.hit ?? Infinity) + 1);
+    if (off) kept[TEAMS.indexOf(team)].fill(1, at(from), at(shots.find((s) => s.hit > t)?.hit ?? Infinity) + 1); // 次のシュートまで
     else {
       against(team, f, NEVER);
       if (f + 1 < n) against(team === 'a' ? 'b' : 'a', f + 1, NEVER);
@@ -87,8 +86,9 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
   const list = [];
   for (const p of pieces) {
     const last = list[list.length - 1], again = last?.team === p.team;
-    const seen = p.shots.length || p.runs.some((r) => r.firm) || p.runs.length > 1 || (p.runs.length && p.looks > 1) || p.looks >= LOOKS || markOf(p) || shots.some((s) => taker(s) === p.team && during(p, s.hit));
-    if (!seen) continue;
+    const seen = p.shots.length || p.runs.some((r) => r.firm) || p.runs.length > 1 || (p.runs.length && p.looks > 1) || p.looks >= LOOKS;
+    const told = markOf(p) || (last && markOf(last)) || shots.some((s) => taker(s) === p.team && during(p, s.hit)); // 手で決めたことから、持っていたと分かる
+    if (!seen && !told) continue;
     if (again && !last.shots.some(gives)) {
       last.t1 = p.t1;
       last.shots.push(...p.shots);
@@ -173,10 +173,12 @@ export function endShot({ shots, end }) {
   return made.findLast((s) => s.zone !== 'ft') ?? made[made.length - 1] ?? shots[shots.length - 1] ?? null;
 }
 
+const counts = (p) => p.end !== 'stop' || p.shots.length > 0; // 打たないうちに動画が終わった攻撃は、数えない
+
 // チームごとの数：攻撃の回数・シュートまで行けた回数・ボールを失った回数・得点（rule は shots.js の POINTS。打った人が分からないうちは、点に入れない）
 export function attackStats(attacks, rule) {
   const stats = Object.fromEntries(TEAMS.map((team) => [team, { team, attacks: 0, tried: 0, lost: 0, points: 0 }]));
-  for (const { team, shots, end } of attacks) {
+  for (const { team, shots, end } of attacks.filter(counts)) {
     const row = stats[team];
     row.attacks++;
     row.tried += shots.length > 0;
@@ -189,7 +191,7 @@ export function attackStats(attacks, rule) {
 // 数字から、そこに数えた攻撃へ戻るために：p は、team の key の数に入っているか
 // key：'attacks'・'per'（なくても同じ）全部・'tried' シュートまで行けた・'lost' ボールを失った・'points' 点の入った
 export function countedAttack(p, team, key) {
-  if (p.team !== team) return false;
+  if (p.team !== team || !counts(p)) return false;
   if (key === 'tried') return p.shots.length > 0;
   if (key === 'lost') return p.end === 'lost';
   return key !== 'points' || p.shots.some((s) => s.made && s.team === team);

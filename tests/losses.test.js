@@ -77,7 +77,7 @@ test('correcting a lost ball keeps what was seen then, and taking back one added
   assert.deepEqual(once, [{ id: found.id, t: found.t, team: 'a', by: found.by, sure: true, found: true }]);
   const twice = changeLoss(once, { ...found, sure: true }, { stl: null });
   assert.deepEqual(twice, [{ ...once[0], stl: null }]);
-  assert.deepEqual(changeLoss(twice, found, { off: true }), [{ ...twice[0], off: true }]);
+  assert.deepEqual(changeLoss(twice, found, { off: true }), [{ ...twice[0], off: true, from: 0 }]); // この攻撃の始まりから、失っていない
 
   const { id, saved } = addLoss(once, { t: 12, team: 'b', by: at(12, 'b1') });
   assert.deepEqual(saved[1], { id, t: 12, team: 'b', by: at(12, 'b1'), sure: true });

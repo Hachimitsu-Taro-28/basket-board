@@ -68,7 +68,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     shotList: [], // 2つを合わせた、シュートの一覧
     losses: [], // ボールを失った場面の、直した・足した記録（中身は losses.js）
     lossList: [], // ボールを失った場面の一覧
-    attacks: [], // 試合を、攻撃1回ずつに分けたもの（中身は attacks.js）。リングかボールを調べていない解析では空
+    attacks: null, // 試合を、攻撃1回ずつに分けたもの（中身は attacks.js）。リングかボールを調べていない解析では null
     pointRule: 'normal', // 点の数え方（shots.js の POINTS）。別の動画を開いても、選び直すまで変えない
     tracking: null,
     possession: null, // だれがボールを持っていたか（バスケ専用AIで解析したときだけ）
@@ -199,18 +199,22 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     state.sideAt = state.tracking && attackSide(state.result, state.tracking);
     recountShots();
   }
-  // シュートの一覧（リバウンドとアシストも）・だれがボールを持っていたか・攻撃の区切り。シュートなどを直したときは、追跡をやり直さずにここだけ計算する
+  // シュートの一覧（リバウンドとアシストも）と、だれがボールを持っていたか。シュートだけを直したときは、追跡をやり直さずにここから計算する
   function recountShots() {
     state.shotList = state.tracking ? mergeShots(state.found, state.shots, state.tracking) : [];
     const listed = state.result?.rim ? state.shotList : null; // リングを見張っていない解析では、前のとおり打つ姿勢から決める
     state.possession = state.tracking && buildPossession(state.result, state.tracking, state.edits, listed);
     if (state.tracking) state.shotList = withCredits(state.shotList, state.possession?.runs ?? [], state.tracking, state.sideAt);
-    const { result, possession, tracking } = state, split = possession && result.rim;
-    state.attacks = split ? splitAttacks(result, possession.runs, state.shotList, state.sideAt, withTeams(state.losses, tracking)) : [];
-    state.lossList = split ? findLosses(state.attacks, possession, tracking, result.fps) : [];
+    recountAttacks();
     state.lastT = -1;
     update();
-    listeners.forEach((f) => f());
+    notify();
+  }
+  // 攻撃の区切りと、ボールを失った場面
+  function recountAttacks() {
+    const { result, possession, tracking } = state;
+    state.attacks = possession && result.rim ? splitAttacks(result, possession.runs, state.shotList, state.sideAt, withTeams(state.losses, tracking)) : null;
+    state.lossList = state.attacks ? findLosses(state.attacks, possession, tracking, result.fps) : [];
   }
 
   // ================= チーム色の登録（段階④） =================
@@ -674,7 +678,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   return {
     clear() {
       state.result = null;
-      Object.assign(state, { shots: [], found: [], shotList: [], losses: [], lossList: [], attacks: [] });
+      Object.assign(state, { shots: [], found: [], shotList: [], losses: [], lossList: [], attacks: null });
       state.tracking = null;
       state.possession = null;
       state.selected = null;
@@ -691,7 +695,19 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     editShots(list) { state.shots = list; recountShots(); },
     get losses() { return state.losses; },
     get lossList() { return state.lossList; },
-    editLosses(list) { state.losses = list; recountShots(); },
+    // id の場面が一覧に出ないなら（シュートの途中の時刻など）、何も変えずに false
+    editLosses(list, id) {
+      const before = state.losses;
+      state.losses = list;
+      recountAttacks();
+      if (id !== undefined && !state.lossList.some((s) => s.id === id)) {
+        state.losses = before;
+        recountAttacks();
+        return false;
+      }
+      notify();
+      return true;
+    },
     get attacks() { return state.attacks; },
     get pointRule() { return state.pointRule; },
     setPointRule(rule) { state.pointRule = rule; notify(); },

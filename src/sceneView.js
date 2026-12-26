@@ -3,7 +3,7 @@
 import { el } from './court.js';
 import { ballStats } from './possession.js';
 import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid } from './sceneStats.js';
-import { createStatsTable, drawTotals, playerName } from './statsTable.js';
+import { cell, createStatsTable, drawTotals, playerName } from './statsTable.js';
 
 const COLOR = { a: '#e23b3b', b: '#2f6fe0' };
 const DEFAULT_LEN = 5; // 最初に選ぶ場面の長さ（今の時刻までの秒数）
@@ -75,14 +75,14 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
     if (st.selected && !st.tracks.some((t) => t.team + t.label === st.selected)) st.selected = null;
   }
 
-  // saved：残した場面を開いたとき、その場面
-  function setScene(t0, t1, saved = null) {
+  // saved：残した場面を開いたとき、その場面　byAttack：スタッツの「攻撃ごと」で1回を開いたとき（スタッツの出し方は変えない）
+  function setScene(t0, t1, { saved = null, byAttack = false } = {}) {
     st.current = saved;
     st.scene = normalizeScene(t0, t1, video.duration || 0);
     setLoop(false);
     compute();
     renderAll();
-    shots.setScene(st.scene, true);
+    shots.setScene(st.scene, !byAttack);
   }
 
   // ---------- 表示 ----------
@@ -96,7 +96,7 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
 
   function renderRange() {
     const s = st.scene;
-    ui.range.textContent = s ? `${fmtT(s.t0)}〜${fmtT(s.t1)}\n${(s.t1 - s.t0).toFixed(1)}秒間` : '';
+    ui.range.replaceChildren(...(s ? [cell('span', `${fmtT(s.t0)}〜`), cell('span', fmtT(s.t1)), cell('small', `${(s.t1 - s.t0).toFixed(1)}秒間`)] : []));
     const d = video.duration || 0;
     seekRange.hidden = !(st.open && s && d > 0);
     if (!seekRange.hidden) {
@@ -258,7 +258,7 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
         tag.textContent = currentState();
         open.append(tag);
       }
-      open.addEventListener('click', () => { setScene(s.t0, s.t1, s); video.currentTime = st.scene.t0; onListChange && onListChange(); });
+      open.addEventListener('click', () => { setScene(s.t0, s.t1, { saved: s }); video.currentTime = st.scene.t0; onListChange && onListChange(); });
       const del = document.createElement('button');
       del.className = 'scene-chip-del';
       del.textContent = '×';
@@ -336,6 +336,10 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
       else toggleSelect(chain.team + chain.label);
     },
     stopLoop: () => { if (st.loop) setLoop(false); },
+    // スタッツの「攻撃ごと」で開いた1回を、選んだ場面にもする（「動いた線」や「残す」で使える）
+    followAttack(t0, t1) {
+      if (st.scene?.t0 !== t0 || st.scene.t1 !== t1) setScene(t0, t1, { byAttack: true });
+    },
     get scenes() { return st.scenes.map((s) => ({ ...s })); },
     setScenes(list) {
       st.current = null;

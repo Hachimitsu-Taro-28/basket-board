@@ -226,7 +226,7 @@ test('every number of the table leads back to exactly the shots and lost balls i
   }
 });
 
-test('without a column, all shots of the player or the team are meant, also those with an unknown result', () => {
+test('without a column, all shots and lost balls of the player or the team are meant, also shots with an unknown result', () => {
   const count = (team, label) => PLAYS.filter((s) => countedIn(s, { team, label })).length;
-  assert.deepEqual([count('a', 1), count('b', 1), count('b', null), count('a', null)], [4, 2, 3, 6]);
+  assert.deepEqual([count('a', 1), count('b', 1), count('b', null), count('a', null)], [5, 2, 4, 8]);
 });

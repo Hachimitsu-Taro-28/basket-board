@@ -3,7 +3,7 @@
 export const TEAM_NAME = { a: '赤', b: '青' };
 export const playerName = (team, label) => `${TEAM_NAME[team]}${label ?? '?'}`;
 
-// columns：番号のあとに並べる列 [{ title, text: (row) => 文字（小さく添える所は note で）, value: (row) => 並べ替えに使う数, key: 数字を選べる列の名前 }]
+// columns：番号のあとに並べる列 [{ title, text: (row) => 文字（小さく添える所は note で）, value: (row) => 並べ替えに使う数, key: 数字を選べる列の名前, lines: せまい所で見出しを折り返す位置（なければ折り返さない） }]
 // onSelect：押した行（"a3" など。合計の行は "a"）と、押した列の key を渡す
 // → draw({ rows: [{ team, label, … }], totals: チームの合計の行（なくてもよい）, columns, selected: 選んだ行, selectedKey: 選んだ列, empty: 行がないときの案内 })
 export function createStatsTable(table, onSelect) {
@@ -26,7 +26,7 @@ export function createStatsTable(table, onSelect) {
 
     const head = document.createElement('tr');
     for (const c of columns) {
-      const th = cell('th', c.title + (c !== by ? '' : sort.dir > 0 ? ' ▲' : ' ▼'));
+      const th = cell('th', foldable([...(c.lines ?? [c.title]), ...(c !== by ? [] : [sort.dir > 0 ? ' ▲' : ' ▼'])]));
       th.addEventListener('click', () => {
         if (c === by) sort.dir *= -1;
         else Object.assign(sort, { title: c.title, dir: c === number ? 1 : -1 });
@@ -53,12 +53,14 @@ export function createStatsTable(table, onSelect) {
   return draw;
 }
 
-function cell(tag, content, cls = '') {
+export function cell(tag, content, cls = '') {
   const e = document.createElement(tag);
   e.append(...[content].flat());
   if (cls) e.className = cls;
   return e;
 }
+// 幅が足りないときだけ、言葉の切れ目で折り返す見出し
+const foldable = (parts) => parts.flatMap((part, i) => [...(i ? [document.createElement('wbr')] : []), cell('span', part)]);
 
 // 数字のうしろに、小さく添える文字
 export const note = (text) => cell('small', text);

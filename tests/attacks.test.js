@@ -95,14 +95,28 @@ test('it works the same with 2 or 5 pictures a second', () => {
 const LOSES = { shots: [[20, 'b1', IN]], holds: [['b2', 1, 4], ['a1', 7, 9], ['b1', 13, 20]], side: [['b', 6], ['a', 11], ['b', 40]] };
 test('a lost ball taken back by hand disappears, and the attacks around it become one', () => {
   assert.equal(say(split(LOSES).slice(0, 3)), 'b lost、a lost、b in');
-  assert.equal(say(split({ ...LOSES, marks: [{ t: 9, team: 'a', off: true }] }).slice(0, 1)), 'b in');
-  assert.equal(say(split({ ...LOSES, marks: [{ t: 12, team: 'b', off: true }] }).slice(0, 3)), 'b lost、a lost、b in'); // 別のチームのことは、変えない
+  assert.equal(say(split({ ...LOSES, marks: [{ t: 9, team: 'a', from: 6, off: true }] }).slice(0, 1)), 'b in');
+  assert.equal(say(split({ ...LOSES, marks: [{ t: 12, team: 'b', from: 10, off: true }] }).slice(0, 3)), 'b lost、a lost、b in'); // 別のチームのことは、変えない
+});
+
+test('a lost ball taken back by hand does not come back a little earlier in the same attack', () => {
+  // a が10秒攻めてから、b が打った。a は「失っていない」ので、a の攻撃はなかったことになる
+  const long = { shots: [[4, 'b1', IN], [20, 'b1']], holds: [['b1', 1, 4], ['a1', 6, 8], ['a2', 16, 16], ['b2', 18, 20]], side: [['b', 7], ['a', 17], ['b', 22]], sec: 22 };
+  const [, lost] = split(long);
+  assert.equal(say(split(long).slice(0, 3)), 'b in、a lost、b out');
+  assert.equal(say(split({ ...long, marks: [{ t: lost.held, team: 'a', from: lost.t0, off: true }] })), 'b in、b out');
+});
+
+test('only the loss that was taken back disappears, not an earlier one by the same team', () => {
+  const twice = { shots: [[30, 'b1', IN]], holds: [['a1', 1, 5], ['b1', 7, 11], ['a2', 13, 17], ['b1', 20, 30]], side: [['a', 7], ['b', 13], ['a', 19], ['b', 32]], sec: 32 };
+  assert.equal(say(split(twice).slice(0, 4)), 'a lost、b lost、a lost、b in');
+  assert.equal(say(split({ ...twice, marks: [{ t: 17, team: 'a', from: 12, off: true }] }).slice(0, 2)), 'a lost、b in');
 });
 
 test('a lost ball guessed after a basket can be taken back too', () => {
   const twice = { shots: [[5, 'a1', IN], [15, 'a2', IN]], holds: [['a1', 1, 5], ['a2', 12, 15]], side: [['a', 16]], sec: 17 };
   const [, guessed] = split(twice);
-  assert.equal(say(split({ ...twice, marks: [{ t: (guessed.t0 + guessed.t1) / 2, team: 'b', off: true }] })), 'a in、a in');
+  assert.equal(say(split({ ...twice, marks: [{ t: guessed.t1, team: 'b', from: guessed.t0, off: true }] })), 'a in、a in');
 });
 
 test('a lost ball added by hand ends the attack there, whatever the players look like', () => {
@@ -111,6 +125,12 @@ test('a lost ball added by hand ends the attack there, whatever the players look
   const list = split({ ...quick, marks: [{ t: 9, team: 'a' }] }); // b の攻めの途中で、a が一度取ってすぐ失った
   assert.equal(say(list.slice(0, 3)), 'b lost、a lost、b in');
   near(list[1].t1, 9, 0.4);
+});
+
+test('when the team that lost the ball by hand attacks again, the others must have lost it in between', () => {
+  const list = split({ shots: [[20, 'b1', IN]], holds: [['b1', 1, 20]], side: [['b', 40]], marks: [{ t: 9, team: 'b' }] });
+  assert.equal(say(list.slice(0, 3)), 'b lost、a lost、b in');
+  near(list[0].t1, 9, 0.4);
 });
 
 test('a lost ball added by hand after a missed shot is lost, even when nobody was seen with the rebound', () => {
@@ -152,13 +172,14 @@ const PLAYED = [
   { team: 'a', end: 'out', shots: [of('a', 'in', false)] },
   { team: 'b', end: 'lost', shots: [of('b', 'in', false)] }, // 外れて、味方が取ったあとに失った
   { team: 'a', end: 'in', shots: [of('a', 'in', true), of('a', 'ft', false)] },
-  { team: 'b', end: 'stop', shots: [] },
+  { team: 'b', end: 'stop', shots: [] }, // 打たないうちに動画が終わったので、数えない
+  { team: 'b', end: 'stop', shots: [of('b', 'in', false)] },
   { team: 'b', end: 'in', shots: [of(null, 'in', true)] }, // 打った人が分からないうちは、表と同じで、得点に数えない
 ];
 test('each team gets its attacks, the ones with a shot, the lost ones, and its points', () => {
   assert.deepEqual(attackStats(PLAYED, POINTS.normal), {
     a: { team: 'a', attacks: 3, tried: 3, lost: 0, points: 5 },
-    b: { team: 'b', attacks: 4, tried: 2, lost: 2, points: 0 },
+    b: { team: 'b', attacks: 4, tried: 3, lost: 2, points: 0 },
   });
   assert.equal(attackStats(PLAYED, POINTS.three).a.points, 3);
 });

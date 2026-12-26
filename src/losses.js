@@ -9,8 +9,8 @@ const TAKEN = 0.7; // 秒。相手が持ってから、この間までに触れ�
 const TAKE_WITHIN = 5; // 秒。これ以内にだれも持たなければ、取った人は「なし」（外へ出た・笛が鳴った）
 const EPS = 1e-6;
 
-// 直した記録：{ id, t: 失った時刻, team, by: 失った人の枠（分からなければ null）, sure, stl?, found?, off? }
-//   stl：取った人を手で選んだとき（その人の枠。null は「なし」）　found：自動で見つけたもの　off：失っていない
+// 直した記録：{ id, t: 失った時刻, team, by: 失った人の枠（分からなければ null）, sure, stl?, found?, off?, from? }
+//   stl：取った人を手で選んだとき（その人の枠。null は「なし」）　found：自動で見つけたもの　off：from に始まった攻撃では、失っていない
 const playerAt = (key, tracking) => { const c = tracking.keyToChain.get(key); return isPlayer(c, tracking) ? c : null; };
 
 // 失った人のチームが、あとで変わったときのために、記録のチームを今の追跡に合わせる（attacks.js に渡す）
@@ -73,10 +73,11 @@ const who = (chain, team) => ({ chain: chain ?? null, team: chain?.team ?? team,
 // 一覧の1つ loss を change のとおりに直した、新しい記録の並び
 export function changeLoss(saved, loss, change) {
   const old = saved.find((r) => r.id === loss.id);
-  const { id, t, team, by, sure } = loss;
+  const { id, t, team, by, sure, attack } = loss;
   const next = { ...(old ?? { id, t, team, by, sure, found: true }), ...change };
   const rest = saved.filter((r) => r !== old);
-  return next.off && !next.found ? rest : [...rest, next]; // 手で足したものは、記録ごと消す
+  if (!next.off) return [...rest, next];
+  return next.found ? [...rest, { ...next, from: attack.t0 }] : rest; // 手で足したものは、記録ごと消す
 }
 
 // 見つからなかったものを足す。t：失った時刻、by：失った人の枠

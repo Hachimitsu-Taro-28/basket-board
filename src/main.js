@@ -74,8 +74,11 @@ const shotView = setupShotView({
     ruleBtns: buttons('point-rule'),
     check: $('shot-check'),
     table: $('shot-table'),
+    attackTable: $('attack-table'),
+    attackList: $('attack-list'),
     note: $('shot-note'),
     add: $('shot-add'),
+    addLoss: $('loss-add'),
     who: $('shot-who'),
     time: $('shot-time'),
     count: $('shot-count'),
@@ -86,6 +89,8 @@ const shotView = setupShotView({
     close: $('shot-close'),
     cancel: $('shot-cancel'),
     edit: $('shot-edit'),
+    lost: $('shot-lost'),
+    result: $('shot-result'),
     madeBtns: buttons('shot-made'),
     zoneBtns: buttons('shot-zone'),
     ok: $('shot-ok'),
@@ -104,6 +109,7 @@ const shotView = setupShotView({
   },
   showVideo: () => screens.showVideo(),
   stopLoop: () => sceneView.stopLoop(),
+  followAttack: (t0, t1) => sceneView.followAttack(t0, t1),
 });
 
 // ---------- 場面の分析 ----------
