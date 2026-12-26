@@ -39,6 +39,7 @@
 - 「攻撃ごと」では、左下に、チームの数字と、時刻順の攻撃の一覧を出す。
   - 数字：攻撃・シュートまで・ターンオーバー・得点・1回あたり（の得点）。押すと、その攻撃だけを順に見られる（ほかの数字と同じ）。
   - 一覧：1回を1つの升目で出す（チームの色、時刻、○ 入った・× 外れた・失 ボールを失った）。
+- 「1回あたり」は、攻撃が少ないと、たまたまで大きくぶれる。この3試合の攻撃97回をまぜて計算すると、同じ力のチームでも、15回では0.27〜1.40点、50回でも0.54〜1.14点になりうる（20回のうち19回が入る範囲）。1試合だけで決めつけないよう、この数字を押したときに注意を出す。
 - 升目を押すと、その攻撃を始まりから再生し（始まってすぐ終わった攻撃は、1.5〜3秒前から）、終わり方のカード（シュート、またはボールを失った場面）を開く。直し方は、今までのカードと同じ。
 - 作戦盤の「失」の印は、その場面を開いたときと、表で数字を選んだときだけ出す（いつも出すと、シュートの印が見にくい）。
 - 開いた攻撃は「選んだ場面」にもなる。「動いた線」に切り替えると、その攻撃の動きだけを見られ、「残す」で名前を付けて残せる。
@@ -54,6 +55,6 @@
 | ターンオーバーは数だけにして、人は出さない | 作るものが少ない | 選手ごとのスタッツとしては足りない |
 
 ## 出典（決まりの資料は、検索結果に出た範囲だけを見た。本文は、接続の制限で開けなかった）
-- 攻撃1回あたりの得点：[Hudl](https://www.hudl.com/blog/points-per-possession-the-versatile-practical-barometer-for-effectiveness)。約50回より少ないと大きくぶれるので、1試合だけで決めつけない。
+- 攻撃1回あたりの得点：[Hudl](https://www.hudl.com/blog/points-per-possession-the-versatile-practical-barometer-for-effectiveness)。
 - スティール：[相手から取った・はじいた人に付く](https://videorulebook.nba.com/archive/steal-credited-to-defender-who-deflects-the-ball-away-from-opponent/)、[外へ出たときは付かない](https://videorulebook.nba.com/archive/steal-credited-to-defender-who-takes-ball-away-from-opponent)
 - ターンオーバー：シュートまで行けずに相手の攻撃になったプレー（[大学の研究](https://tokorozawa.w.waseda.jp/kg/doc/50_ronbun/2012/5011A082_abs.pdf)）

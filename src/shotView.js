@@ -197,7 +197,8 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
   // ---------- 案内の文 ----------
   function chosenNote(number, count) {
     const { id, key } = st.cell, hint = key === 'reb' || key === 'ast' ? '作戦盤の印は、打った場所です。'
-      : ['stl', 'to', 'lost'].includes(key) ? '作戦盤の「失」は、失った場所です。' : 'もう一度押すと、元に戻ります。';
+      : ['stl', 'to', 'lost'].includes(key) ? '作戦盤の「失」は、失った場所です。'
+        : key === 'per' ? '回数が少ないと、大きくぶれます。' : 'もう一度押すと、元に戻ります。';
     return `${id[1] ? playerName(id[0], id.slice(1)) : TEAM_NAME[id]}の${number}（${count}）を選んでいます。\n${hint}`;
   }
   const attackNote = () => (attacks().length ? '押すと、その攻撃を見られます。\n失：ボールを失った　？：自信なし' : '');
