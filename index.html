@@ -164,11 +164,13 @@
             <div id="shot-made" class="seg">
               <button data-v="yes">○ 入った</button>
               <button data-v="no">× 外れた</button>
+              <button data-v="foul">F ファウル</button>
             </div>
+            <!-- 2P・3P・FT（点の数え方で変わる） -->
             <div id="shot-zone" class="seg">
-              <button data-v="in">3P線の内</button>
-              <button data-v="out">3P線の外</button>
-              <button data-v="ft">フリースロー</button>
+              <button data-v="in"></button>
+              <button data-v="out"></button>
+              <button data-v="ft"></button>
             </div>
           </div>
           <div class="shot-row shot-acts">
@@ -176,13 +178,16 @@
             <button id="shot-change" class="btn"></button>
             <button id="shot-off" class="btn"></button>
           </div>
-          <!-- 外れたシュートのリバウンド・入ったシュートのアシスト・失ったボールのスティール -->
-          <div class="shot-row shot-acts shot-credit">
-            <span id="credit-name"></span>
-            <b id="credit-who"></b>
-            <button id="credit-ok" class="btn primary">合っている</button>
-            <button id="credit-change" class="btn"></button>
-            <button id="credit-none" class="btn">なし</button>
+          <!-- 外れたシュートのリバウンド・入ったシュートのアシスト・失ったボールのスティールと、自動でそう決めたわけ -->
+          <div class="shot-credit">
+            <div class="shot-row shot-acts">
+              <span id="credit-name"></span>
+              <b id="credit-who"></b>
+              <button id="credit-ok" class="btn primary">合っている</button>
+              <button id="credit-change" class="btn"></button>
+              <button id="credit-none" class="btn">なし</button>
+            </div>
+            <p id="credit-why"></p>
           </div>
         </div>
         <!-- 人をタップしてもらうとき・一覧から消したあと -->
@@ -192,6 +197,10 @@
             <button id="shot-earlier" class="btn">少し前</button>
             <button id="shot-later" class="btn">少し後</button>
             <button id="shot-undo" class="btn">元に戻す</button>
+          </div>
+          <div id="credit-teams" class="shot-row shot-acts">
+            <button data-v="a" class="btn">赤チーム</button>
+            <button data-v="b" class="btn">青チーム</button>
           </div>
         </div>
       </div>

@@ -163,7 +163,7 @@ main.mode-court .video-pane { display: none; }
   [data-screen="scene"] .video-pane { flex: 0 0 52%; }
   body .stats-card { max-height: min(270px, 60%); }
   /* シュートを1本ずつ確かめている間は、動画を大きく見せる */
-  [data-screen="scene"] main[data-shots="card"] .video-pane { flex-basis: 60%; }
+  [data-screen="scene"] main[data-shots="card"] .video-pane { flex-basis: 62%; }
   main[data-shots="card"] #shot-bar { display: none; }
 }
 
@@ -499,8 +499,12 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
 :is(.shot-title, .shot-credit) .team-a { color: var(--team-a); }
 :is(.shot-title, .shot-credit) .team-b { color: var(--team-b); }
 #shot-lost { margin: 0; line-height: 48px; font-size: 16px; font-weight: 600; text-align: center; }
-.shot-body { min-height: 161px; display: grid; gap: 8px; align-content: space-between; } /* 中身が変わっても、動画の大きさが変わらないように */
-.shot-credit { min-height: 53px; padding-top: 8px; border-top: 1px solid var(--line); }
+.shot-body { min-height: 182px; display: grid; gap: 8px; align-content: space-between; } /* 中身が変わっても、動画の大きさが変わらないように */
+.shot-credit { padding-top: 8px; border-top: 1px solid var(--line); }
+.shot-credit .shot-row { min-height: 44px; }
+#credit-teams .btn { font-weight: 600; color: var(--team-a); }
+#credit-teams .btn:last-child { color: var(--team-b); }
+#credit-why { margin: 4px 0 0; min-height: 17px; font-size: 13px; line-height: 17px; color: var(--sub); }
 #credit-name { flex: none; font-size: 15px; font-weight: 600; }
 #credit-name.none { font-size: 14px; font-weight: 400; color: var(--sub); }
 #credit-who { flex: none; min-width: 46px; font-size: 16px; }
@@ -517,7 +521,7 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
 .shot-edge { stroke: #fff; stroke-width: 0.26; }
 .shot-marks text { fill: var(--team); stroke: #fff; stroke-width: 0.1; paint-order: stroke; font-size: 0.5px; }
 .shot-marks .shot-unknown { font-size: 0.85px; stroke-width: 0.14; text-anchor: middle; }
-.shot-marks .shot-lost { font-size: 0.62px; stroke-width: 0.16; text-anchor: middle; }
+.shot-marks :is(.shot-lost, .shot-foul) { font-size: 0.62px; stroke-width: 0.16; text-anchor: middle; }
 
 /* 幅のせまい横向きの画面では、○と×の見方と、場面の長さを省いて、ボタンを収める */
 @media (orientation: landscape) and (max-width: 1150px) {
@@ -525,9 +529,12 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
   #scene-range span { display: block; }
 }
 @media (orientation: landscape) and (max-width: 1060px) {
+  :is(.shot-row, .shot-foot) .btn, .scene-tools .seg button, #scene-list-open { padding: 0 8px; }
+}
+/* せまい所では、表の文字を少し小さくして、11列を収める */
+@media (orientation: landscape) and (max-width: 1100px), (max-width: 760px) {
   #shot-table { font-size: 13px; }
   #shot-table th { font-size: 11px; }
-  :is(.shot-row, .shot-foot) .btn, .scene-tools .seg button, #scene-list-open { padding: 0 8px; }
 }
 
 /* 幅のせまい画面（iPadで2つのアプリを並べたときなど） */

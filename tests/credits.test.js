@@ -68,7 +68,7 @@ const NEXT = (team) => ({ attacks: [['a', 0, 11.33], [team, 11.33, 30]] }); // a
 
 test('when nobody took the ball, the team that got it has a team rebound', () => {
   const [c] = credits([[10, 'a1']], [released('a1', 8, 10)], NEXT('b'));
-  assert.deepEqual([c.kind, c.chain, c.team, c.label, c.t, c.none, c.sure, c.hand], ['reb', null, 'b', null, null, false, false, false]);
+  assert.deepEqual([c.kind, c.chain, c.team, c.label, c.t, c.none, c.sure, c.hand, c.why], ['reb', null, 'b', null, null, false, false, false, 'nobody']);
   assert.equal(first([[10, 'a1']], [], NEXT('a')), 'aチーム？');
   assert.equal(first([[10, 'a1']], []), '？'); // どちらの攻撃になったかも分からない
 });
@@ -89,7 +89,8 @@ test('the team that attacks next took the rebound', () => {
   const holds = [released('a1', 8, 10), ['b2', 12, 13], ['a2', 14, 15]];
   assert.equal(first([[10, 'a1']], holds, NEXT('b')), 'b2');
   assert.equal(first([[10, 'a1']], holds, NEXT('a')), 'a2？'); // b2 は、触っただけか見間違い
-  assert.equal(first([[10, 'a1']], holds.slice(0, 2), NEXT('a')), 'aチーム？'); // 取ったのがだれかは、見えていない
+  const [c] = credits([[10, 'a1']], holds.slice(0, 2), NEXT('a'));
+  assert.deepEqual([say(c), c.why], ['aチーム？', 'nobody']); // 取ったのがだれかは、見えていない
 });
 
 test('someone first seen shooting may have got the ball from a teammate who had touched it', () => {

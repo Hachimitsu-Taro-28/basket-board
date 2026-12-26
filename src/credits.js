@@ -27,7 +27,7 @@ const samePlayer = (a, b) => a.team === b.team && a.label === b.label;
 // possession：ボールを持っていた人の順番 runs と、手の近くにボールが見えた人 touching（possession.js。ボールを調べていない解析では null）　attacks：攻撃の一覧（attacks.js。なければ空）
 // 一覧の1本ごとに credit を書きこむ（attacks の shots も、同じ物を指している）。付かないシュートは null、付くなら
 //   { kind: 'reb' / 'ast', chain, team, label（分からないときと「なし」は null。チームのリバウンドは team だけ）, t: 取った・パスした時刻, none: 「なし」か, sure: 確かか, hand: 手で選んだか, why }
-//   why（自動で決めたわけ）：'paint' 中で受けて中から・'still' ドリブルなし・'free' かわしていない・'beat' かわした・'own' 自分で取ったボール・'nobody' だれも持たなかった
+//   why（自動で決めたわけ）：'paint' 中で受けて中から・'still' ドリブルなし・'free' かわしていない・'beat' かわした・'own' 自分で取ったボール・'nobody' 取った人が見つからない
 export function addCredits(shots, possession, attacks, tracking, fps) {
   const { runs = [], touching = () => [] } = possession ?? {}, game = { shots, runs, touching, attacks, tracking, fps };
   shots.forEach((s, i) => { s.credit = creditOf(s, i, game); });
@@ -88,7 +88,7 @@ function rebound(s, i, game) {
   // 相手しか見えないときや、打つ姿で初めて見えたときは、その前に味方が取っていたかもしれない
   const near = (!r || r.shot) && touched(team, r?.chain, s.hit, r?.t0 ?? s.hit + REB_SOON, game);
   if (near) return { chain: near.chain, t: near.first };
-  if (!r) return { team };
+  if (!r) return { team, why: 'nobody' };
   return { chain: r.chain, t: r.t0, sure: r === after[0] && r.firm && r.t0 <= s.hit + REB_SOON + EPS };
 }
 

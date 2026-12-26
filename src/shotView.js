@@ -26,17 +26,29 @@ const ASK = {
   loser: '失った人を、動画か作戦盤でタップしてください。失った瞬間に合わせると、攻撃の区切りも正しくなります。',
   add: '打った瞬間に動画を合わせて、打った人を、動画か作戦盤でタップしてください。',
   addLoss: '失った瞬間に動画を合わせて、失った人を、動画か作戦盤でタップしてください。',
-  reb: 'リバウンドを取った人を、動画か作戦盤でタップしてください。',
+  reb: 'リバウンドを取った人を、動画か作戦盤でタップしてください。だれも取らずに外へ出た・笛が鳴ったときは、ボールをもらったチームを押してください。',
   ast: '打つ前に、最後にパスをした人を、動画か作戦盤でタップしてください。',
   stl: 'ボールを取った人を、動画か作戦盤でタップしてください。',
 };
 const ADDING = { add: 'シュートを足す', addLoss: 'ターンオーバーを足す' };
 const ASK_TITLE = { who: '打った人を変える', loser: '失った人を変える', reb: 'リバウンドを取った人', ast: 'パスをした人', stl: 'ボールを取った人' };
 const CREDIT = { reb: 'リバウンド', ast: 'アシスト', stl: 'スティール' };
+// 自動でそう決めたわけ（credits.js の why）。FIBA・JBAの決まりの、どれに当たるか
+const WHY = {
+  paint: 'ペイントの中で受けて、中から打った',
+  still: '受けてから、ドリブルせずに打った',
+  free: 'ドリブルしたが、守る人をかわしていない',
+  beat: 'ドリブルで、守る人をかわして打った',
+  own: '自分で取ったボールから打った',
+  nobody: '取った人が見つからないので、チームに付けています',
+};
 // リバウンドもアシストも付かないシュートの説明
 const noCredit = (s) => (s.made == null ? '入ったか外れたかを選ぶと、アシストかリバウンドが出ます。'
-  : s.zone !== 'ft' ? '打った人が決まると、アシストが出ます。'
-    : s.made ? 'フリースローには、アシストは付きません。' : 'フリースローが続くので、リバウンドは付きません。');
+  : s.fouled ? '打つときのファウルなので、本数にもリバウンドにも数えません。'
+    : s.zone !== 'ft' ? '打った人が決まると、アシストが出ます。'
+      : s.made ? 'アシストは、ファウルされたシュートのほうに付きます。' : 'フリースローが続くので、リバウンドは付きません。');
+const RESULT = { yes: { made: true }, no: { made: false, foul: false }, foul: { made: false, foul: true } }; // 結果のボタンと、直す中身
+const resultOf = (s) => (s.made == null ? '' : s.made ? 'yes' : s.fouled ? 'foul' : 'no');
 // だれを選ぶときにも、選べない人の案内（選べるなら空）
 const refusal = ({ team, label }) => (team === 'ref' ? 'その人は「無効」になっているので選べません。「手直し」でチームを決めると、選べるようになります。'
   : team === 'none' ? 'その人はチームが決まっていないので選べません。「手直し」でチームを決めると、選べるようになります。'
@@ -51,6 +63,9 @@ function mismatch(ask, { team, label }, s) {
 }
 
 const playerOf = (s) => (s.label == null ? null : s.team + s.label); // "a3" など
+// 表の行の id "a3"・"anull"（選手に付かないもの）・"a"（チームの合計）から
+const rowOf = (id) => ({ team: id[0], label: id.length > 1 ? JSON.parse(id.slice(1)) : undefined });
+const teamName = (team) => `${TEAM_NAME[team]}チーム`;
 // その時刻にいちばん近い、その人の枠
 const boxAt = (chain, t) => chain.pts.reduce((p, q) => (Math.abs(q.t - t) < Math.abs(p.t - t) ? q : p)).key;
 const creditUnsure = (s) => !!s.credit && !s.credit.sure;
@@ -61,7 +76,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     open: false,
     scene: null, // 選んだ場面 { t0, t1 }
     range: 'all', // 'all'：動画全体　'scene'：選んだ場面　'attacks'：攻撃ごと
-    cell: null, // 表で選んだ所 { id: 選手 "a3" かチーム "a", key: 列（番号を押したときは undefined＝その人のもの全部） }
+    cell: null, // 表で選んだ所 { id: 行（rowOf）, key: 列（番号を押したときは undefined＝その人のもの全部） }
     id: null, // 開いている場面
     order: [], // 「前へ」「次へ」で見ていく順。開いた時に決め、直しても変えない
     of: '', // 何を順に見ているか（'？'・'リバウンド' など。ぜんぶなら空）
@@ -86,7 +101,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
   const attackChosen = (p, cell = st.cell) => !cell || (!!p && countedAttack(p, cell.id, cell.key)); // 同じ瞬間に両チームのシュートを足すと、片方は、どの攻撃にも入らない
 
   // 表で選んだものか（選んでいなければ、ぜんぶ）
-  const chosen = (s, cell = st.cell) => !cell || (each() ? attackChosen(attackOf(s), cell) : countedIn(s, { team: cell.id[0], label: cell.id[1] ? Number(cell.id.slice(1)) : null }, cell.key));
+  const chosen = (s, cell = st.cell) => !cell || (each() ? attackChosen(attackOf(s), cell) : countedIn(s, rowOf(cell.id), cell.key));
   // それを、見ていく順に
   const focused = () => (each() ? attacks().filter((p) => attackChosen(p)).map(endOf).filter(Boolean) : shown().filter((s) => chosen(s)));
 
@@ -143,6 +158,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
       if (s.id === st.id) g.append(el('circle', { class: 'shot-now', r: 0.52 }));
       if (s.lost) g.append(text('失', { class: 'shot-lost', y: 0.22 }));
       else if (s.made) g.append(el('circle', { class: 'shot-in', r: 0.27 }));
+      else if (s.fouled) g.append(text('F', { class: 'shot-foul', y: 0.24 }));
       else if (s.made === false) {
         const d = 'M-.24,-.24L.24,.24M.24,-.24L-.24,.24';
         g.append(el('path', { class: 'shot-edge', d }), el('path', { class: 'shot-out', d }));
@@ -172,7 +188,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
   function renderPlayers({ rows, totals, hasFt }) {
     const { id, key } = st.cell ?? {};
     drawTable({
-      rows, columns: statColumns(POINTS[analysis.pointRule], hasFt), selected: id, selectedKey: key, empty: rows.length ? '' : emptyText(),
+      rows: rows.map((r) => (r.label === null ? { ...r, name: `${TEAM_NAME[r.team]} チーム` } : r)), columns: statColumns(POINTS[analysis.pointRule], hasFt), selected: id, selectedKey: key, empty: rows.length ? '' : emptyText(),
       totals: ['a', 'b'].filter((team) => rows.some((r) => r.team === team)).map((team) => totals[team]),
     });
   }
@@ -180,7 +196,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     const same = ({ t0, t1 }) => !!st.scene && Math.abs(st.scene.t0 - t0) < SAME_SCENE && Math.abs(st.scene.t1 - t1) < SAME_SCENE;
     const items = attacks().map((p) => {
       const s = endOf(p);
-      return { ...p, open: !!s, unsure: !!s && (s.lost ? !s.sure || creditUnsure(s) : isUnsure(s)), now: same(p), faint: !attackChosen(p) };
+      return { ...p, end: s?.fouled ? 'foul' : p.end, open: !!s, unsure: !!s && (s.lost ? !s.sure || creditUnsure(s) : isUnsure(s)), now: same(p), faint: !attackChosen(p) };
     });
     drawAttacks({ items, stats: attackStats(attacks(), POINTS[analysis.pointRule]), cell: st.cell, empty: items.length ? '' : noAttacksText() });
   }
@@ -196,10 +212,11 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
 
   // ---------- 案内の文 ----------
   function chosenNote(number, count) {
-    const { id, key } = st.cell, hint = key === 'reb' || key === 'ast' ? '作戦盤の印は、打った場所です。'
-      : ['stl', 'to', 'lost'].includes(key) ? '作戦盤の「失」は、失った場所です。'
-        : key === 'per' ? '回数が少ないと、大きくぶれます。' : 'もう一度押すと、元に戻ります。';
-    return `${id[1] ? playerName(id[0], id.slice(1)) : TEAM_NAME[id]}の${number}（${count}）を選んでいます。\n${hint}`;
+    const { id, key } = st.cell, { team, label } = rowOf(id), hint = label === null ? '選手に付いていない分です。'
+      : key === 'reb' || key === 'ast' ? '作戦盤の印は、打った場所です。'
+        : ['stl', 'to', 'lost'].includes(key) ? '作戦盤の「失」は、失った場所です。'
+          : key === 'per' ? '回数が少ないと、大きくぶれます。' : 'もう一度押すと、元に戻ります。';
+    return `${label === undefined ? TEAM_NAME[team] : label === null ? teamName(team) : playerName(team, label)}の${number}（${count}）を選んでいます。\n${hint}`;
   }
   const attackNote = () => (attacks().length ? '押すと、その攻撃を見られます。\n失：ボールを失った　？：自信なし' : '');
   function listNote(shots, rest) {
@@ -245,11 +262,17 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     ui.edit.hidden = !editing;
     ui.help.hidden = editing;
     if (editing) {
-      const made = s.made == null ? '' : s.made ? 'yes' : 'no', unknown = s.label == null;
+      const unknown = s.label == null;
       ui.result.hidden = !!s.lost;
       ui.lost.hidden = !s.lost;
-      ui.madeBtns.forEach((b) => b.classList.toggle('on', b.dataset.v === made));
-      ui.zoneBtns.forEach((b) => b.classList.toggle('on', b.dataset.v === s.zone));
+      for (const b of ui.madeBtns) {
+        b.classList.toggle('on', b.dataset.v === resultOf(s));
+        b.disabled = b.dataset.v === 'foul' && s.zone === 'ft';
+      }
+      for (const b of ui.zoneBtns) {
+        b.classList.toggle('on', b.dataset.v === s.zone);
+        b.textContent = columnTitle(POINTS[analysis.pointRule], b.dataset.v);
+      }
       ui.ok.hidden = s.sure || unknown;
       ui.ok.textContent = unknown ? '' : `${playerName(s.team, s.label)}で合っている`;
       ui.change.textContent = `${s.lost ? '失った人' : '打った人'}を${unknown ? '選ぶ' : '変える'}`;
@@ -258,6 +281,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     } else {
       ui.ask.textContent = removed ? `「${removed.lost ? '失っていない' : 'シュートではない'}」として、一覧から消しました。` : st.refused || ASK[ask];
       for (const b of [ui.earlier, ui.later]) b.hidden = !ask;
+      ui.creditTeams.hidden = ask !== 'reb';
       ui.undo.hidden = !removed;
     }
   }
@@ -265,7 +289,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
 
   // リバウンド・アシスト・スティールの段
   function renderCredit(s) {
-    const c = s.credit, answer = !c ? '' : c.team ? playerName(c.team, c.label) : c.none ? 'なし' : '';
+    const c = s.credit, answer = !c ? '' : c.label != null ? playerName(c.team, c.label) : c.team ? teamName(c.team) : c.none ? 'なし' : '';
     ui.creditName.textContent = c ? CREDIT[c.kind] : noCredit(s);
     ui.creditName.className = c ? '' : 'none';
     ui.creditWho.textContent = c ? `${answer}${c.sure ? '' : '？'}` : '';
@@ -274,6 +298,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     ui.creditOk.hidden = !c || c.sure || !answer;
     ui.creditChange.textContent = c?.team ? '変える' : '選ぶ';
     ui.creditNone.hidden = !c || c.none;
+    ui.creditWhy.textContent = WHY[c?.why] ?? '';
   }
 
   // その場面までの点（動画の始まりを0対0とする）
@@ -375,7 +400,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     analysis.editShots(changeShot(analysis.shots, s, what));
     return true;
   }
-  ui.madeBtns.forEach((b) => b.addEventListener('click', () => change({ made: b.dataset.v === 'yes' })));
+  ui.madeBtns.forEach((b) => b.addEventListener('click', () => change(RESULT[b.dataset.v])));
   ui.zoneBtns.forEach((b) => b.addEventListener('click', () => change({ zone: b.dataset.v })));
   ui.ok.addEventListener('click', () => change({ sure: true }));
   ui.off.addEventListener('click', () => {
@@ -391,10 +416,11 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     undo();
   });
 
-  // リバウンド・アシスト・スティール。選んだ人は枠で覚える。null は「なし」
+  // リバウンド・アシスト・スティール。選んだ人は枠で覚える。チームのリバウンドは 'a'・'b'、null は「なし」
   const credit = (key) => change({ [current().credit.kind]: key });
-  ui.creditOk.addEventListener('click', () => { const c = current().credit; credit(c.team ? boxAt(c.chain, c.t) : null); });
+  ui.creditOk.addEventListener('click', () => { const c = current().credit; credit(c.chain ? boxAt(c.chain, c.t) : c.team); });
   ui.creditNone.addEventListener('click', () => credit(null));
+  ui.teamBtns.forEach((b) => b.addEventListener('click', () => { st.ask = null; credit(b.dataset.v); }));
 
   // ---------- 人を変える・場面を足す（動画か作戦盤で、人をタップしてもらう） ----------
   function startAsking(what, t) {

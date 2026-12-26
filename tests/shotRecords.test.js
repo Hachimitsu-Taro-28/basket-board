@@ -196,8 +196,8 @@ test('made and tries per player and team, free throws apart, unknown results not
     { team: 'b', label: 3, points: 3, made: 1, tries: 1, in: [0, 0], out: [1, 1], ft: [0, 0], ...others },
   ]);
   assert.deepEqual(s.totals, {
-    a: { team: 'a', label: null, points: 3, made: 1, tries: 2, in: [1, 2], out: [0, 0], ft: [1, 2], ...others },
-    b: { team: 'b', label: null, points: 3, made: 1, tries: 1, in: [0, 0], out: [1, 1], ft: [0, 0], ...others },
+    a: { team: 'a', label: undefined, points: 3, made: 1, tries: 2, in: [1, 2], out: [0, 0], ft: [1, 2], ...others },
+    b: { team: 'b', label: undefined, points: 3, made: 1, tries: 1, in: [0, 0], out: [1, 1], ft: [0, 0], ...others },
   });
   assert.equal(s.hasFt, true);
   assert.equal(list.filter(isUnsure).length, 2); // 入ったか分からない1本と、打った人が怪しい1本
@@ -251,10 +251,17 @@ test('a fouled shot is no try; the assist of its free throws still counts', () =
 // ボールを失った場面。who が失い、taker が取った（null は、だれか分からない）
 const loss = (who, taker) => ({ lost: true, team: who[0], label: who[1] ? Number(who[1]) : null, sure: false, credit: { kind: 'stl', team: taker && taker[0], label: taker && Number(taker[1]), sure: false } });
 
-test('lost balls and steals; when nobody knows who lost it, only the team has it', () => {
+test('lost balls and steals; when nobody knows who lost it, the row of the team itself has it', () => {
   const s = shotStats([loss('a1', 'b2'), loss('a1', null), loss('a', 'b2'), loss('b3', 'a2')]);
-  assert.deepEqual(s.rows.map((r) => [r.team + r.label, r.to, r.stl, r.tries]), [['a1', 2, 0, 0], ['a2', 0, 1, 0], ['b2', 0, 2, 0], ['b3', 1, 0, 0]]);
+  assert.deepEqual(s.rows.map((r) => [r.team + r.label, r.to, r.stl, r.tries]), [['a1', 2, 0, 0], ['a2', 0, 1, 0], ['anull', 1, 0, 0], ['b2', 0, 2, 0], ['b3', 1, 0, 0]]);
   assert.deepEqual([s.totals.a.to, s.totals.a.stl, s.totals.b.to, s.totals.b.stl], [3, 1, 1, 2]);
+});
+
+test('a team rebound goes to the row of the team itself, after its players', () => {
+  const shot = (who, team) => ({ team: who[0], label: Number(who[1]), zone: 'in', made: false, sure: true, credit: { kind: 'reb', team, label: null, sure: true } });
+  const s = shotStats([shot('b1', 'b'), shot('b1', 'a'), shot('a9', 'a'), shot('a9', 'a')]);
+  assert.deepEqual(s.rows.map((r) => [r.team + r.label, r.tries, r.reb]), [['a9', 2, [0, 0]], ['anull', 0, [3, 2]], ['b1', 2, [0, 0]], ['bnull', 0, [1, 1]]]);
+  assert.deepEqual([s.totals.a.reb, s.totals.b.reb], [[3, 2], [1, 1]]);
 });
 
 // ---------- 表の数字から、数えたシュートへ戻る ----------
@@ -282,5 +289,5 @@ test('every number of the table leads back to exactly the shots and lost balls i
 
 test('without a column, all shots and lost balls of the player or the team are meant, also shots with an unknown result', () => {
   const count = (team, label) => PLAYS.filter((s) => countedIn(s, { team, label })).length;
-  assert.deepEqual([count('a', 1), count('b', 1), count('b', null), count('a', null)], [5, 5, 7, 8]);
+  assert.deepEqual([count('a', 1), count('b', 1), count('b'), count('a'), count('a', null)], [5, 5, 7, 8, 1]); // label が null：だれか分からないもの
 });

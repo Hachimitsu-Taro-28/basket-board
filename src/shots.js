@@ -102,19 +102,18 @@ export const POINTS = { normal: { in: 2, out: 3, ft: 1 }, three: { in: 1, out: 2
 
 const emptyRow = (team, label) => ({ team, label, points: 0, made: 0, tries: 0, in: [0, 0], out: [0, 0], ft: [0, 0], reb: [0, 0], ast: 0, stl: 0, to: 0 });
 
-// 選手ごと（チームと番号でまとめる）とチームごとの数字
+// 選手ごと（チームと番号でまとめる）とチームごとの数字。選手に付かないもの（チームのリバウンド、だれが失ったか分からないボール）は、label が null の行にまとめる
 //   made・tries：入った本数・打った本数（フリースローは混ぜない。ファウルされて外れたものは数えない）　in・out・ft：3P線の内・外・フリースローの [入った, 打った]
 //   reb：リバウンド [全部, 打ったのと同じチームが取った数]　ast：アシスト（どちらも credits.js の credit から）
 //   to：ボールを失った数（ターンオーバー）　stl：それを取った数（スティール）
 // plays：シュートと、ボールを失った場面（losses.js。lost が付いている）
-// 入ったか分からないものは数えない。「？」の人も、いちばんありそうな人に数える。人が分からなければ、チームの合計にだけ数える
-// → { rows: [行], totals: { a: 行, b: 行 }, hasFt: フリースローがあるか }
+// 入ったか分からないものは数えない。「？」の人も、いちばんありそうな人に数える。打った人が分からないシュートは、どこにも数えない
+// → { rows: [行], totals: { a: 行, b: 行 }（label はない）, hasFt: フリースローがあるか }
 export function shotStats(plays, rule = POINTS.normal) {
-  const rows = new Map(), totals = { a: emptyRow('a', null), b: emptyRow('b', null) };
+  const rows = new Map(), totals = { a: emptyRow('a'), b: emptyRow('b') };
   const count = ({ team, label }, add) => {
     if (!team) return;
     add(totals[team]);
-    if (label === null) return;
     const key = team + label;
     if (!rows.has(key)) rows.set(key, emptyRow(team, label));
     add(rows.get(key));
@@ -141,11 +140,11 @@ export function shotStats(plays, rule = POINTS.normal) {
       row.reb[1] += credit.team === team;
     });
   }
-  const list = [...rows.values()].sort((p, q) => p.team.localeCompare(q.team) || p.label - q.label);
+  const list = [...rows.values()].sort((p, q) => p.team.localeCompare(q.team) || (p.label ?? Infinity) - (q.label ?? Infinity));
   return { rows: list, totals, hasFt: list.some((r) => r.ft[1] > 0) };
 }
 
-// 表の数字から、そこに数えた場面へ戻るために：play は、who の行（label が null なら、そのチームの合計）の column の数に入っているか
+// 表の数字から、そこに数えた場面へ戻るために：play は、who の行（label がなければ、そのチームの合計）の column の数に入っているか
 // column：'points' 入ったもの・'shots' と 'rate' フリースロー以外・'in'・'out'・'ft'・'reb'・'ast'・'stl'・'to'。なければ、打ったものと失ったもの全部（入ったか分からないものも）
 const COUNTED = {
   points: (s) => s.made, shots: (s) => s.zone !== 'ft', rate: (s) => s.zone !== 'ft',
@@ -153,7 +152,7 @@ const COUNTED = {
 };
 export function countedIn(play, who, column) {
   const credited = ['reb', 'ast', 'stl'].includes(column), one = credited ? play.credit : play;
-  if (!one || one.team !== who.team || (who.label !== null && one.label !== who.label)) return false;
+  if (!one || one.team !== who.team || (who.label !== undefined && one.label !== who.label)) return false;
   if (credited) return one.kind === column;
   if (!column) return true;
   if (play.lost || column === 'to') return !!play.lost && column === 'to';

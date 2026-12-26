@@ -8,6 +8,7 @@ const drawing = (shape) => { const svg = el('svg', { viewBox: '-.5 -.5 1 1' }); 
 const END = {
   in: [() => drawing(el('circle', { r: 0.3 })), '入った'],
   out: [() => drawing(el('path', { d: 'M-.27,-.27L.27,.27M.27,-.27L-.27,.27' })), '外れた'],
+  foul: [() => 'F', '打つときにファウルされた'],
   lost: [() => '失', 'ボールを失った'],
   stop: [() => '–', '動画がそこで終わった'],
 };

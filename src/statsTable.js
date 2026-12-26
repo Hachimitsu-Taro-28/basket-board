@@ -5,10 +5,10 @@ export const playerName = (team, label) => `${TEAM_NAME[team]}${label ?? '?'}`;
 
 // columns：番号のあとに並べる列 [{ title, text: (row) => 文字（小さく添える所は note で）, value: (row) => 並べ替えに使う数, key: 数字を選べる列の名前, lines: せまい所で見出しを折り返す位置（なければ折り返さない） }]
 // onSelect：押した行（"a3" など。合計の行は "a"）と、押した列の key を渡す
-// → draw({ rows: [{ team, label, … }], totals: チームの合計の行（なくてもよい）, columns, selected: 選んだ行, selectedKey: 選んだ列, empty: 行がないときの案内 })
+// → draw({ rows: [{ team, label, name: 番号の代わりに出す名前（なくてもよい）, … }], totals: チームの合計の行（なくてもよい）, columns, selected: 選んだ行, selectedKey: 選んだ列, empty: 行がないときの案内 })
 export function createStatsTable(table, onSelect) {
   const sort = { title: '番号', dir: 1 };
-  const number = { title: '番号', text: (r) => playerName(r.team, r.label), value: (r) => (r.team === 'a' ? 0 : 1000) + (r.label ?? 999) };
+  const number = { title: '番号', text: (r) => r.name ?? playerName(r.team, r.label), value: (r) => (r.team === 'a' ? 0 : 1000) + (r.label ?? 999) };
   let last = null;
 
   function draw(next) {
