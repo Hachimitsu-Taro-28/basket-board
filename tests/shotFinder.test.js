@@ -24,7 +24,7 @@ function thrown(from, t, fly, { through = false, s = 0.6, hold = 0.7 } = {}) {
 // balls：thrown か、[x, y, 高さ, 自信]（ずっとそこに見えるもの）を返す関数の並び
 // frame：コマ → 足すもの（net・rb など。rb は [x, y, 高さ, 自信] の並び）、shift：コマ → カメラが動いた分（px）
 // rim：結果に入れるリングの場所（true はカメラに映った所、false は記録なし）
-function play({ sec = 8, fps = 3, people, balls = [], frame = {}, shift = () => [0, 0], cam = BACK, rim = true, hidden = [] }) {
+function play({ sec = 8, fps = 3, people, balls = [], frame = {}, shift = () => [0, 0], cam = BACK, rim = true, hidden = [], edits }) {
   const n = Math.round(sec * fps) + 1;
   const inVideo = ([x, y, z, s], [dx, dy]) => { const p = cam.project(x, y, z); return [Math.round(p.x + dx), Math.round(p.y + dy), s]; };
   const frames = Array.from({ length: n }, (_, i) => {
@@ -41,12 +41,12 @@ function play({ sec = 8, fps = 3, people, balls = [], frame = {}, shift = () => 
       f.dets.push({ b: [x0 + dx, y0 + dy, x1 + dx, y1 + dy].map(Math.round), s: 0.9, ...(q.shot?.[i] ? { j: q.shot[i] } : {}), ...(q.have?.[i] ? { h: q.have[i] } : {}) });
       return { key: `${i}:${f.dets.length - 1}`, fi: i, di: f.dets.length - 1, t: i / fps, x: q.at[0], y: q.at[1] };
     });
-    return { name, team: q.team ?? 'a', label: q.label === undefined ? k + 1 : q.label, pts, sx: pts.map((p) => p.x), sy: pts.map((p) => p.y) };
+    return { name, team: q.team ?? 'a', label: q.label === undefined ? k + 1 : q.label, pts, sx: pts.map((p) => p.x), sy: pts.map((p) => p.y), start: 0, end: pts.at(-1).t };
   });
   const result = { fps, hoops: true, frames, ...(rim !== false ? { rim: rim === true ? [Math.round(cam.RIM.x), Math.round(cam.RIM.y)] : rim } : {}) };
   const tracking = { chains, visible: (c) => !hidden.includes(c.name) };
   const byKey = new Map(chains.flatMap((c) => c.pts.map((p) => [p.key, c.name])));
-  return findShots(result, tracking, cam.calibration).map((s) => ({ ...s, who: byKey.get(s.by) }));
+  return findShots(result, tracking, cam.calibration, edits).map((s) => ({ ...s, who: byKey.get(s.by) }));
 }
 
 const FIVE = { A: { at: [4, 6] }, B: { at: [9.5, 5] }, C: { at: [11.5, 8] }, D: { at: [6.2, 3], team: 'b' }, E: { at: [1, 2], team: 'b' } };
@@ -99,11 +99,16 @@ test('a ball seen only in the enlarged picture is used as well', () => {
   assert.deepEqual(play({ people: FIVE, frame }).map((s) => s.who), ['A']);
 });
 
-test('two players in the same line of sight could both have thrown it; the shooting posture decides', () => {
-  const people = { A: FIVE.A, B: FIVE.B, E: FIVE.E }, balls = [thrown([4, 6], 3.1, 1.1, { hold: 0 })];
-  assert.equal(play({ people, balls })[0].sure, false);
-  const [s] = play({ people: { ...people, A: { ...FIVE.A, shot: { 9: 0.8 } } }, balls });
-  assert.deepEqual([s.who, s.sure], ['A', true]);
+// A と B（相手）は重なって立っているので、ボールの飛び方では見分けられない
+const PAIR = { A: { at: [4, 6], label: 1 }, B: { at: [4, 6], team: 'b', label: 1 }, C: { at: [11.5, 8], label: 2 }, D: { at: [11.3, 3], team: 'b', label: 2 } };
+const fromPair = (t) => thrown([4, 6], t, 1.1, { hold: 0 });
+
+test('two players standing together could both have thrown it; the shooting posture decides', () => {
+  assert.equal(play({ people: PAIR, balls: [fromPair(3.1)] })[0].sure, false);
+  for (const who of ['A', 'B']) {
+    const [s] = play({ people: { ...PAIR, [who]: { ...PAIR[who], shot: { 9: 0.8 } } }, balls: [fromPair(3.1)] });
+    assert.deepEqual([s.who, s.sure], [who, true]);
+  }
 });
 
 test('two pieces of the same player do not make the shooter unsure', () => {
@@ -169,4 +174,111 @@ test('without a ring there are no shots', () => {
   assert.deepEqual(play({ people: FIVE, balls, rim: null }), []);
   assert.deepEqual(play({ people: FIVE, balls, rim: false }), []); // 前の版の結果
   assert.deepEqual(play({ people: FIVE, balls, rim: [700, 700] }), []); // 床より下（位置合わせが合っていない）
+});
+
+// ---------- 続けざまのシュート・見えないうちに届いたシュート ----------
+test('a ball that came down and went up again is a second shot', () => {
+  const people = { ...FIVE, F: { at: [8.6, 2.6] } };
+  const list = play({ people, balls: [thrown([4, 6], 3, 1.1), thrown([8.6, 2.6], 5.05, 0.5, { hold: 0.4 })] });
+  assert.deepEqual(list.map((s) => s.who), ['A', 'F']);
+  close(list[1].t, 5.05, 0.25); close(list[1].hit, 5.55, 0.25);
+});
+
+test('a ball seen beside the ring in the hands of a player under it has not arrived yet', () => {
+  const people = { ...FIVE, F: { at: [7.9, 2] } };
+  const up = (t) => (t > 2.9 && t < 3.05 ? [7.9, 2, 2.75, 0.6] : null); // 打つ直前、リングの横まで持ち上げた
+  const [s, more] = play({ people, balls: [up, thrown([7.9, 2], 3.05, 0.35, { hold: 0 })] });
+  assert.deepEqual([s.who, more], ['F', undefined]);
+  close(s.t, 3.05, 0.15); close(s.hit, 3.4, 0.2);
+});
+
+test('a ball seen above the ring and next below it went past the ring', () => {
+  const ball = thrown([1, 2], 3.1, 1.2, { through: true }); // 4.3秒に届く
+  const [s, more] = play({ people: FIVE, balls: [(t) => (Math.abs(t - 4.3) < 0.2 ? null : ball(t))] });
+  assert.deepEqual([s?.who, more], ['E', undefined]);
+  close(s.t, 3.1, 0.2); close(s.hit, 4.3, 0.35);
+});
+
+test('a ball that passes high above the floor, away from the ring, is no shot', () => {
+  const lob = (t) => (t > 3 && t < 4.2 ? [1 + 3 * (t - 3), 6, 2.5 + 7 * (t - 3) - 4.9 * (t - 3) ** 2, 0.8] : null);
+  assert.deepEqual(play({ people: FIVE, balls: [lob] }), []);
+});
+
+test('a net that swings after the ball went up is a shot, one that somebody touches is not', () => {
+  const up = (ball) => (t) => (t < 3.9 ? ball(t) : null); // リングに着く前に見失った
+  const frame = { 13: { net: 0.2 }, 14: { net: 0.3 } };
+  const [s, more] = play({ people: FIVE, frame, balls: [up(thrown([4, 6], 3.1, 1.1))] });
+  assert.deepEqual([s?.who, s?.made, more], ['A', true, undefined]);
+  assert.deepEqual(play({ people: FIVE, frame }), []);
+  assert.deepEqual(play({ people: FIVE, frame, balls: [(t) => (t > 3 && t < 5 ? [9.5, 5, 1.2, 0.7] : null)] }), []); // ドリブルの最中
+});
+
+// ---------- いつも見えるもの ----------
+test('something that always looks like a ball hides only what is right on it', () => {
+  const lamp = (t) => (Math.round(t * 3) % 2 ? [7.9, 1.6, 3.3, 0.45] : null);
+  const only = (t) => (Math.abs(t - 4.33) < 0.1 ? [7.7, 1.6, 3.25, 0.5] : t < 3.9 ? thrown([4, 6], 3.1, 1.1)(t) : null); // 0.2mとなりを通った
+  assert.deepEqual(play({ sec: 20, people: FIVE, balls: [lamp, only] }).map((s) => s.who), ['A']);
+});
+
+test('something that always looks like a ball is no shot when it now and then looks clearer', () => {
+  const lamp = (t) => (Math.round(t * 3) % 2 ? [8.2, 1.6, 3.3, Math.round(t * 3) % 15 === 7 ? 0.55 : 0.32] : null);
+  assert.deepEqual(play({ sec: 20, people: FIVE, balls: [lamp] }), []);
+});
+
+// ---------- 入ったか ----------
+test('where the net is known to move clearly, a ball in front of a still net is a miss', () => {
+  const times = [3.1, 9.1, 15.1, 21.1], balls = times.map((t) => thrown([4, 6], t, 1.1, { through: true })); // 届くのは4.2秒（12.6枚目）と、その6秒ごと
+  const made = (n) => play({ sec: 26, people: FIVE, balls, frame: Object.fromEntries(times.slice(0, n).map((_, k) => [14 + 18 * k, { net: 0.3 }])) }).map((s) => s.made);
+  assert.deepEqual(made(3), [true, true, true, false]);
+  assert.deepEqual(made(2), [true, true, null, null]); // 揺れの分かった数が少ないうちは、決めない
+});
+
+// ---------- ボールの持ち主と、試合の流れ ----------
+// first（A・B と離れた所の人）が times に打ったあと、A と B の所から t 秒に打たれたシュート。made：first のシュートが入ったか → [打った人, 自信]
+function afterwards(first, times, t, made) {
+  const frame = made ? Object.fromEntries(times.map((s) => [Math.round((s + 1.6) * 3), { net: 0.3 }])) : {};
+  const list = play({ sec: t + 5, people: PAIR, frame, balls: [...times.map((s) => thrown(PAIR[first].at, s, 1.3)), fromPair(t)] });
+  assert.deepEqual(list.slice(0, -1).map((s) => [s.who, s.made]), times.map(() => [first, made]));
+  return [list.at(-1).who, list.at(-1).sure];
+}
+
+test('after a basket the other team attacks', () => {
+  assert.deepEqual(afterwards('C', [3.1], 11.1, true), ['B', true]);
+  assert.deepEqual(afterwards('D', [3.1], 11.1, true), ['A', true]);
+});
+
+test('a shot right after a miss is by the same team', () => {
+  assert.deepEqual(afterwards('C', [3.1], 6.4, false), ['A', true]);
+  assert.deepEqual(afterwards('D', [3.1], 6.4, false), ['B', true]);
+});
+
+test('in a drill where the scoring team keeps the ball, the same team attacks again', () => {
+  assert.deepEqual(afterwards('C', [3.1, 9.1, 15.1], 21.1, true), ['A', true]);
+  assert.deepEqual(afterwards('D', [3.1, 9.1, 15.1], 21.1, true), ['B', true]);
+  // 同じチームが2本続けて入れただけでは、まだ練習とはみない（間に、相手がボールを失ったのかもしれない）
+  assert.equal(afterwards('C', [3.1, 9.1], 15.1, true)[0], 'B');
+  assert.equal(afterwards('D', [3.1, 9.1], 15.1, true)[0], 'A');
+});
+
+test('the flow of the game does not overrule a ball that clearly came from one player', () => {
+  const order = [...'CDCDDD'], times = order.map((_, i) => 3.1 + 6 * i); // D のチームが3本続けた（相手は、シュートの前にボールを失った）
+  const list = play({ sec: 40, people: PAIR, frame: Object.fromEntries(times.map((t) => [Math.round((t + 1.6) * 3), { net: 0.3 }])), balls: order.map((who, i) => thrown(PAIR[who].at, times[i], 1.3)) });
+  assert.deepEqual(list.map((s) => s.who), order);
+});
+
+test('the team that had the ball before is the one that shot', () => {
+  const have = { 3: 0.8, 4: 0.8, 5: 0.8 };
+  for (const [had, who] of [['C', 'A'], ['D', 'B']]) {
+    const [s] = play({ people: { ...PAIR, [had]: { ...PAIR[had], have } }, balls: [fromPair(3.1)] });
+    assert.deepEqual([s.who, s.sure], [who, true]);
+  }
+});
+
+test('of two teammates, the one last seen with the ball is the one that shot', () => {
+  const mates = { A: PAIR.A, B: { at: [4, 6], label: 3 }, D: PAIR.D }, balls = [fromPair(3.1)];
+  const by = (o) => play({ balls, ...o }).map((s) => [s.who, s.sure]);
+  assert.equal(play({ people: mates, balls })[0].sure, false);
+  for (const who of ['A', 'B']) assert.deepEqual(by({ people: { ...mates, [who]: { ...mates[who], have: { 4: 0.8, 5: 0.8, 6: 0.8 } } } }), [[who, true]]);
+  // 「ボールを持っていた」と手で直したときも同じ
+  for (const [who, k] of [['A', 0], ['B', 1]]) assert.deepEqual(by({ people: mates, edits: { [`6:${k}`]: { ball: true } } }), [[who, true]]);
 });

@@ -6,7 +6,7 @@ import { buildTracks } from './tracking.js';
 import { buildPossession } from './possession.js';
 import { withCredits } from './credits.js';
 import { findShots } from './shotFinder.js';
-import { POINTS, doubtScorers, mergeShots } from './shots.js';
+import { POINTS, mergeShots } from './shots.js';
 import { labToRgb } from './colors.js';
 import { fmtDuration } from './saveFile.js';
 
@@ -187,7 +187,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       state.tracking = null;
       state.selected = null;
     }
-    state.found = state.tracking ? findShots(state.result, state.tracking, calibration) : [];
+    state.found = state.tracking ? findShots(state.result, state.tracking, calibration, state.edits) : [];
     recountShots();
   }
   // シュートの一覧（リバウンドとアシストも）と、だれがボールを持っていたか。シュートだけを直したときは、追跡をやり直さずにここだけ計算する
@@ -195,8 +195,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     state.shotList = state.tracking ? mergeShots(state.found, state.shots, state.tracking) : [];
     const listed = state.result?.rim ? state.shotList : null; // リングを見張っていない解析では、前のとおり打つ姿勢から決める
     state.possession = state.tracking && buildPossession(state.result, state.tracking, state.edits, listed);
-    const runs = state.possession?.runs ?? [];
-    state.shotList = withCredits(doubtScorers(state.shotList, runs), runs, state.tracking);
+    state.shotList = withCredits(state.shotList, state.possession?.runs ?? [], state.tracking);
     state.lastT = -1;
     update();
     listeners.forEach((f) => f());

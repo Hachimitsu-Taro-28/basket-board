@@ -201,3 +201,14 @@ test('a shot by nobody we know ends the hold, and what follows is no pass', () =
   assert.deepEqual(runs(p), [['A', 0, 3], ['B', 8, 11]]);
   assert.deepEqual(passes(p), []);
 });
+
+test('how likely each player was to have the ball: 0 for the likeliest, less for the others', () => {
+  const chains = {}, p = make(12, { A: { have: { 2: 0.8, 3: 0.8 } }, B: {}, C: { team: 'b' } });
+  for (const r of p.runs) chains[r.chain.label] = r.chain;
+  assert.equal(p.likely(3, chains.A), 0);
+  const all = make(12, { A: { have: { 2: 0.8, 3: 0.8 } }, B: { have: { 9: 0.8 } }, C: { team: 'b', have: { 11: 0.9 } } });
+  const [A, B, C] = ['A', 'B', 'C'].map((l) => all.runs.find((r) => r.chain.label === l).chain);
+  assert.ok(all.likely(5, A) > all.likely(5, B) && all.likely(5, B) > all.likely(5, C)); // 味方へのパスより、相手に取られるほうが起こりにくい
+  assert.equal(all.likely(9, B), 0);
+  assert.equal(all.likely(5, { team: 'ref' }), -Infinity); // 選手でない人
+});

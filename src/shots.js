@@ -65,18 +65,6 @@ export function addShot(saved, { t, by }) {
   return { id, saved: [...saved, { id, t, by, made: null, sure: true }] };
 }
 
-// 入ったシュートのあとは、ふつう相手のボールになる。入れたのと同じチームが次も持っていたら、打った人を怪しいとみる
-// runs：ボールを持っていた人の順番（possession.js） → 怪しいものに「？」（sure: false）を付けた一覧
-const NEXT_FROM = 1, NEXT_TO = 5, NEXT_HOLD = 1; // 秒。入ってからこの間に、この長さ以上続けて持っていた最初の人を見る
-export function doubtScorers(shots, runs) {
-  const nextTeam = ({ hit }) => runs.find((r) => r.t0 < hit + NEXT_TO && r.t1 - Math.max(r.t0, hit + NEXT_FROM) > NEXT_HOLD - 1e-6)?.chain.team;
-  const known = shots.filter((s) => s.made && s.team && s.zone !== 'ft').map((s) => ({ s, next: nextTeam(s) })).filter((q) => q.next);
-  const same = known.filter(({ s, next }) => next === s.team);
-  if (same.length * 2 >= known.length) return shots; // 入れたチームが続けて攻める決まりの練習
-  const doubtful = new Set(same.map(({ s }) => s).filter((s) => !s.hand));
-  return shots.map((s) => (doubtful.has(s) ? { ...s, sure: false } : s));
-}
-
 // ================= 打った場所と、本数 =================
 const THREE_R = 6.75, THREE_SIDE = 6.6; // 3P線：リングからの距離と、コーナーの直線までの横の距離（m）
 const FT_LINE = { x: RIM.x, y: 5.95 }, FT_NEAR = 0.7; // フリースローを打つ所と、そこからの距離（m）

@@ -56,7 +56,8 @@ function hintOf(d, balls, clear) {
 
 // shots：シュートの一覧（shots.js の mergeShots）。あれば、これに載っているものだけをシュートとする
 //   無い（null）ときは、AIが見た「打つ姿勢」から決める（リングを見張っていない、前の版の解析）
-// → { runs: [{ chain, t0, t1, shot, last: 最後に見えた時刻, firm: 確かか }], passes: [{ from, to, t, x0, y0, x1, y1 }], holderAt(t) }
+// → { runs: [{ chain, t0, t1, shot, last: 最後に見えた時刻, firm: 確かか }], passes: [{ from, to, t, x0, y0, x1, y1 }], holderAt(t),
+//     likely(i, chain): i 枚目までを見て、その人が持っていそうな度合い（いちばんありそうな人が 0、ほかはマイナス） }
 // ボールを調べていない解析結果なら null
 export function buildPossession(result, tracking, edits = {}, shots = null) {
   if (!result || !result.hoops) return null;
@@ -103,7 +104,7 @@ export function buildPossession(result, tracking, edits = {}, shots = null) {
   // 状態は、0・1＝だれも持っていない（前に持っていたのが a・b）、2〜＝選手
   const teamOf = chains.map((c) => (c.team === 'a' ? 0 : 1)), change = CHANGE * Math.max(1, fps / USUAL_FPS);
   let score = new Float64Array(chains.length + 2);
-  const back = [];
+  const back = [], scores = [];
   frames.forEach((f, i) => {
     const free = [{ v: score[0], from: 0 }, { v: score[1], from: 1 }]; // チームごとの、手を離れたあとの点
     teamOf.forEach((g, k) => { if (score[k + 2] - change > free[g].v) free[g] = { v: score[k + 2] - change, from: k + 2 }; });
@@ -117,6 +118,7 @@ export function buildPossession(result, tracking, edits = {}, shots = null) {
       from.push(keep ? k + 2 : q.from);
     });
     score = next;
+    scores.push(next);
     back.push(from);
   });
   // 手がかりのあった所だけを { 選手, 時刻 } として取り出す
@@ -166,6 +168,7 @@ export function buildPossession(result, tracking, edits = {}, shots = null) {
     runs,
     passes,
     holderAt: (t) => runs.find((r) => t >= r.t0 - EPS && t < r.t1 - EPS)?.chain || null,
+    likely: (i, chain) => (chains.includes(chain) ? scores[i][chains.indexOf(chain) + 2] - Math.max(...scores[i]) : -Infinity),
   };
 }
 
