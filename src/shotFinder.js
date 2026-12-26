@@ -21,6 +21,7 @@ const CLEAR = 0.4; // 自信がこれ以上なら、はっきり見えたボー�
 const FALLEN = { x: 4, down: 9 }; // はっきり見えたボールが、リングのそばより下の、この範囲にあれば、落ちてきたとみる
 const ABOVE = 1, PASS_SEC = 0.7; // リングよりこれだけ高い所に見えて、この時間（秒）のうちに下に見えたら、間にリングの所を通ったとみる
 const HIGH = 0.5, HIGH_SEC = 1.4, NET_SWUNG = 0.14; // リングよりこれだけ高い所に見えてからこの時間（秒）のうちに、ネットがこれだけ揺れたら、シュート
+const DROPPED = { x: 1, from: 0.5, to: 5 }; // ネットがそれだけ揺れて、すぐ下のこの範囲にボールがはっきり見えたら、見えないうちに通り抜けたとみる
 const ONE_VISIT = 1.1; // 秒。この間に続けて見えたボールは、1本のシュート
 const HELD_UP = 0.4; // 秒。リングのすぐ下で打つ人は、届く前にもリングのそばでボールを持っている。その分、届いた時刻に幅を持たせる
 
@@ -147,11 +148,13 @@ function seenPlayers({ frames, fps, moved, balls }, tracking) {
 
 // ================= リングに来たボール =================
 // ボールがリングのそばに来ていた間（1本のシュート） → [{ first, last: 何枚目から何枚目まで, arrive: リングに届いた時刻の範囲 }]
-// リングのそばに見えたときのほか、見えないうちに通り過ぎたとき（passed）と、高く上がったあとにネットが揺れたとき（swung）も数える
+// リングのそばに見えたときのほか、見えないうちに通り過ぎたとき（passed）と、ネットが揺れて、ボールが少し前に高く上がっていたか、
+// すぐ下に見えたとき（swung）も数える
 // ボールが下まで落ちたら、そこで1本は終わり（次に上がってきたボールは、続けて打った別のシュート）
-function rimVisits({ frames, balls, players, rim, cam }) {
-  const w = RIM_W * cam.m, visits = [];
+function rimVisits({ frames, fps, balls, players, rim, cam }) {
+  const w = RIM_W * cam.m, visits = [], third = Math.max(1, Math.round(fps / 3));
   const seen = balls.map((list) => list.map((b) => ({ ...b, u: (b.x - rim.x) / w, v: (b.y - rim.y) / w })));
+  const clearly = (i, x, from, to) => seen[i].some((b) => b.s >= CLEAR && Math.abs(b.u) <= x && b.v > from && b.v <= to);
   let open = false, high = -Infinity; // open：最後の1本がまだ続いているか、high：ボールが最後に高く上がっていた時刻
   frames.forEach(({ t, net = 0 }, i) => {
     const holders = players[i].filter((p) => distToRim(p) > HOLDER_FAR);
@@ -164,10 +167,11 @@ function rimVisits({ frames, balls, players, rim, cam }) {
       .sort((p, q) => q.s - p.s)[0];
     if (seen[i].some((b) => b.v < -HIGH)) high = t;
     const passed = near ? null : wentPast(frames, seen, i);
-    const swung = !near && net >= NET_SWUNG && t - high <= HIGH_SEC;
+    const swung = !near && net >= NET_SWUNG
+      && (t - high <= HIGH_SEC || seen.slice(i, i + third + 1).some((_, k) => clearly(i + k, DROPPED.x, DROPPED.from, DROPPED.to)));
 
+    const v = visits.at(-1), soon = v && t - frames[v.last].t <= ONE_VISIT;
     if (near || passed != null || swung) {
-      const v = visits.at(-1), soon = v && t - frames[v.last].t <= ONE_VISIT;
       const arrived = !!near && arrivedAt(near.u, near.v);
       if (soon && (open || !near)) {
         if (open) v.last = i;
@@ -177,8 +181,8 @@ function rimVisits({ frames, balls, players, rim, cam }) {
         visits.push({ first: i, last: i, passed, arrived: arrived ? [t] : [], swung: swung ? t : null });
         open = true;
       }
-    }
-    if (!near && seen[i].some((b) => b.s >= CLEAR && Math.abs(b.u) <= FALLEN.x && b.v > NEAR.down && b.v <= FALLEN.down)) open = false;
+    } else if (soon && open && clearly(i, NEAR.x, -Infinity, 0)) v.last = i; // もっと高く上がっている間も、同じ1本
+    if (!near && clearly(i, FALLEN.x, NEAR.down, FALLEN.down)) open = false;
   });
   return visits.map(({ first, last, passed, arrived, swung }) => {
     const t0 = frames[first].t, before = 0.45, after = 0.1; // 秒。見えたコマより、どれだけ前から後までに届いたとみるか

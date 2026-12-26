@@ -235,6 +235,20 @@ test('a net that swings after the ball went up is a shot, one that somebody touc
   assert.deepEqual(play({ people: FIVE, frame, balls: [(t) => (t > 3 && t < 5 ? [9.5, 5, 1.2, 0.7] : null)] }), []); // ドリブルの最中
 });
 
+test('a net that swings right above a falling ball is a shot, even when the ball was not seen on its way', () => {
+  const ball = thrown([9.5, 5], 3.05, 0.9, { through: true }); // 3.95秒に届く
+  const [s, more] = play({ people: FIVE, frame: { 12: { net: 0.2 } }, balls: [(t) => (t > 3 && t < 4.2 ? null : ball(t))] });
+  assert.deepEqual([s?.who, s?.made, more], ['B', true, undefined]);
+  close(s.hit, 3.95, 0.35);
+});
+
+test('a ball that goes high, hits the ring and jumps up again is one shot', () => {
+  const people = { ...FIVE, F: { at: [7.2, 6.5] } };
+  const up = thrown([7.2, 6.5], 3, 1.4, { hold: 0 }); // 4.4秒に届くが、3.7秒までしか見えない
+  const jump = (t) => (t > 4.6 && t < 5.5 ? [7.5 - 2.2 * (t - 4.4), 1.575, 3.05 + 4.6 * (t - 4.4) - 4.9 * (t - 4.4) ** 2, 0.7] : null);
+  assert.deepEqual(play({ people, balls: [(t) => (t < 3.8 ? up(t) : null), jump] }).map((s) => s.who), ['F']);
+});
+
 // ---------- いつも見えるもの ----------
 test('something that always looks like a ball hides only what is right on it', () => {
   const lamp = (t) => (Math.round(t * 3) % 2 ? [7.9, 1.6, 3.3, 0.45] : null);
