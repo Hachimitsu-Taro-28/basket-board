@@ -4,7 +4,7 @@
 // 「この人がこの時に放したら、ボールはこう飛ぶはず」という道すじが、見えたボールにいちばん合う人を探す。
 // 飛び方だけでは決まらないことも多いので、ボールの持ち主と、試合の流れ（どちらのチームの攻撃か）も合わせて見る。
 import { buildPossession } from './possession.js';
-import { RIM, courtCamera } from './rimWatch.js';
+import { NET_HIDDEN, RIM, courtCamera } from './rimWatch.js';
 import { distToRim, longest, shortest, zoneAt } from './shots.js';
 
 const RIM_W = 0.45; // リングの幅（m）
@@ -313,7 +313,7 @@ function bestStory(events, again) {
 }
 
 // ================= 入ったか =================
-// hit に届いたころの、ネットの揺れ（いちばん大きいもの）と、ネットの所にボールが見えたか
+// hit に届いたころの、ネットの揺れ（いちばん大きいもの）と、ネットの所にボールが見えたか、届いてから1秒の半分は、ネットが見えなかったか
 function netAt({ frames, fps, balls, rim, cam }, hit) {
   const at = Math.round(hit * fps), third = Math.round(fps / 3);
   let sway = 0, seen = false;
@@ -321,12 +321,13 @@ function netAt({ frames, fps, balls, rim, cam }, hit) {
     sway = Math.max(sway, frames[i].net || 0);
     seen ||= balls[i].some((b) => b.s >= BALL_IN_NET && inNet((b.x - rim.x) / cam.m, (b.y - rim.y) / cam.m));
   }
-  return { sway, seen };
+  const after = frames.slice(at, at + 3 * third + 1);
+  return { sway, seen, hidden: after.filter((f) => f.net === NET_HIDDEN).length * 2 >= after.length };
 }
 
 // 入ったか。揺れが小さいときは、ネットの所にボールが見えたかも合わせて決める
 // ボールが見えただけでは決めない（ネットの手前や奥を通り過ぎただけのことがある）。揺れがよく分かる動画なら、外れとみる
-function wentIn({ sway, seen }, netWorks) {
+function wentIn({ sway, seen, hidden }, netWorks) {
   if (sway >= NET_MADE || (seen && sway >= NET_MISS)) return true;
-  return sway >= NET_MISS || (seen && !netWorks) ? null : false;
+  return sway >= NET_MISS || hidden || (seen && !netWorks) ? null : false;
 }

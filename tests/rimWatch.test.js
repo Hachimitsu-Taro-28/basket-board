@@ -146,36 +146,55 @@ test('a ball after a quiet time is always chosen', () => {
 });
 
 // ---------- ネットの揺れ ----------
+const sway = (paint, dx) => netSway(pic(paint, dx), pic(), pic());
+
 test('a net that moved gives a high value, a still one gives none', () => {
-  assert.ok(netSway(pic(net), pic(), pic(), []) > 0.8);
-  assert.ok(netSway(pic(), pic(), pic(), []) < 0.01);
-  assert.ok(netSway(pic(net), pic(net), pic(), []) < 0.01); // 1秒前から同じなら、揺れではない
+  assert.ok(sway(net) > 0.8);
+  assert.ok(sway() < 0.01);
+  assert.ok(netSway(pic(net), pic(net), pic()) < 0.01); // 1秒前から同じなら、揺れではない
 });
 
-test('the ball itself is not the net moving', () => {
-  const p = pic(disc(0.05, 0.3, 0.12));
-  assert.ok(netSway(p, pic(), pic(), []) > 0.1);
-  assert.ok(netSway(p, pic(), pic(), [[0.05, 0.3, 0.6]]) < 0.02);
-  assert.ok(netSway(p, pic(), pic(), [[0.05, 0.3, 0.2]]) > 0.1); // 自信のないボールは、除かない
+test('a ball in front of a still net is not the net moving, wherever it is', () => {
+  for (const at of [[0.05, 0.3], [-0.2, 0.12], [0.25, 0.55], [0, 0.6]]) assert.ok(sway(disc(...at, 0.12)) < 0.02, `${at}`);
 });
 
-test('what is left beside the ball is measured by itself', () => {
-  const half = netSway(pic(net), pic(), pic(), [[0, 0.2, 0.9]]);
-  assert.ok(half > 0.8, `${half}`);
+test('a net that moved around the ball in it is seen', () => {
+  assert.ok(sway((x, y) => disc(0.05, 0.3, 0.12)(x, y) ?? net(x, y)) > 0.5);
+  const swung = (x, y) => (y < CY + 0.35 * M ? net(x, y) : null); // 上の半分だけ
+  assert.ok(sway(swung) > 0.2);
 });
 
-test('a camera that moved a little is not the net moving', () => {
-  assert.ok(netSway(pic(() => null, 3), pic(), pic(), []) < 0.02);
+test('someone who reaches up in front of the net leaves it unknown', () => {
+  const arms = (x, y) => (y > CY + 0.15 * M && Math.abs(Math.abs(x - CX) - 0.2 * M) < 0.07 * M ? 250 : null);
+  assert.equal(sway(arms), null);
+  const heads = (x, y) => (y > CY + M ? 250 : null); // 離れた下のほうの人は、関係ない
+  assert.ok(sway(heads) < 0.01);
+  assert.ok(sway((x, y) => heads(x, y) ?? net(x, y)) > 0.8);
+});
+
+test('a camera that moved a little is not the net moving, one that moved more leaves it unknown', () => {
+  assert.ok(sway(() => null, 3) < 0.02);
+  assert.equal(sway(() => null, 9), null);
+});
+
+test('in a dim picture, a smaller change of the net counts', () => {
+  const dim = (x, y) => 120 + (wall(x, y) - 120) * 0.25, more = (base) => (x, y) => (net(x, y) == null ? base(x, y) : base(x, y) + 18);
+  assert.ok(netSway(pic(more(dim)), pic(dim), pic(dim)) > 0.8);
+  assert.ok(netSway(pic(more(wall)), pic(), pic()) < 0.01);
 });
 
 // ---------- コマを順に見ていく ----------
-// pics：コマごとの小さい絵。look に呼ばれたコマを calls に残す
-async function run(pics, { fps = 3, found = () => [], balls = {} } = {}) {
-  const calls = [], frames = pics.map((_, i) => (balls[i] ? { balls: balls[i] } : {}));
+// pics：コマごとの小さい絵、between：コマ → 次のコマとの間に見た絵。look に呼ばれたコマを calls に、間も見たいと言ったコマを busy に残す
+async function run(pics, { fps = 3, found = () => [], balls = {}, between = {} } = {}) {
+  const calls = [], busy = [], frames = pics.map((_, i) => (balls[i] ? { balls: balls[i] } : {}));
   const watch = watchRim({ fps });
-  for (let i = 0; i < pics.length; i++) await watch.add({ frame: frames[i], small: pics[i], rim: { x: 500, y: 300 }, m: 50, look: async () => { calls.push(i); return found(i); } });
+  for (let i = 0; i < pics.length; i++) {
+    await watch.add({ frame: frames[i], small: pics[i], rim: { x: 500, y: 300 }, m: 50, look: async () => { calls.push(i); return found(i); } });
+    if (watch.busy()) busy.push(i);
+    if (between[i]) watch.between(between[i]);
+  }
   await watch.finish();
-  return { calls, frames };
+  return { calls, busy, frames };
 }
 
 test('only the frame with the ball is looked at again, and what was found is kept', async () => {
@@ -208,10 +227,31 @@ test('the net value is stored where the net moved, also near the end of the vide
   assert.deepEqual(frames.map((f) => (f.net > 0.5 ? 1 : f.net == null ? 0 : -1)), [0, 0, 0, 0, 1, 0, 0, 0, 1, 0]);
 });
 
-test('a ball seen in the whole picture or only in the second look is not the net moving', async () => {
-  const still = pic(), ball = pic(disc(0.05, 0.3, 0.12)), pics = [still, still, still, still, ball, still, still, still, still];
-  const at = [500 + 0.05 * 50, 300 + 0.3 * 50, 0.6];
-  assert.ok((await run(pics)).frames[4].net > 0.1);
-  assert.equal((await run(pics, { balls: { 4: [at] } })).frames[4].net, undefined);
-  assert.equal((await run(pics, { found: () => [at] })).frames[4].net, undefined);
+test('a net that moved only between two frames is found, too', async () => {
+  const pics = Array.from({ length: 10 }, () => pic());
+  const { frames } = await run(pics, { between: { 3: pic(), 4: pic(net), 5: pic() } });
+  assert.deepEqual(frames.map((f) => (f.net > 0.5 ? 1 : f.net == null ? 0 : -1)), [0, 0, 0, 0, 1, 0, 0, 0, 0, 0]);
+});
+
+test('a net that nobody could see is marked, unless it was seen between the frames', async () => {
+  const arms = pic((x, y) => (y > CY + 0.15 * M && Math.abs(Math.abs(x - CX) - 0.2 * M) < 0.07 * M ? 250 : null));
+  const pics = Array.from({ length: 10 }, (_, i) => (i === 4 ? arms : pic()));
+  assert.deepEqual((await run(pics)).frames.map((f) => f.net), pics.map((p) => (p === arms ? -1 : undefined)));
+  assert.equal((await run(pics, { between: { 4: arms } })).frames[4].net, -1);
+  assert.equal((await run(pics, { between: { 4: pic() } })).frames[4].net, undefined);
+  assert.ok((await run(pics, { between: { 4: pic(net) } })).frames[4].net > 0.5);
+});
+
+test('while a ball moves near the ring, and a second longer, it is worth looking between the frames', async () => {
+  const pics = Array.from({ length: 30 }, () => pic()), ball = [520, 275, 0.6];
+  assert.deepEqual((await run(pics, { balls: { 14: [ball] } })).busy, [14, 15, 16, 17]);
+  assert.deepEqual((await run(pics, { balls: { 14: [[700, 300, 0.6]], 15: [[520, 275, 0.1]] } })).busy, []); // 遠いもの・自信のないもの
+  const always = Object.fromEntries(pics.map((_, i) => [i, [[530, 290, 0.6]]])); // ゴールの板の模様
+  assert.ok((await run(pics, { balls: always })).busy.every((i) => i < 8));
+  assert.deepEqual((await run(pics, { balls: { ...always, 20: [[530, 290, 0.6], ball] } })).busy.filter((i) => i > 7), [20, 21, 22, 23]);
+});
+
+test('a ball found only in the second look is followed as well', async () => {
+  const pics = Array.from({ length: 12 }, (_, i) => (i === 5 ? pic(disc(0.4, -0.5, 0.12)) : pic()));
+  assert.deepEqual((await run(pics, { found: () => [[520, 275, 0.8]] })).busy, [6, 7, 8]); // もう一度見るのは、次のコマが来たとき
 });

@@ -171,6 +171,15 @@ test('made or missed: by the net, by the net together with the ball in it, or un
   assert.equal(at({ 5: { net: 0.4 }, 22: { net: 0.4 } }), false); // 前後のほかの時間の揺れは関係ない
 });
 
+test('a net that could not be seen after the ball arrived leaves it unknown', () => {
+  const at = (frame) => play({ people: FIVE, frame, balls: [thrown([4, 6], 3.1, 1.1)] })[0].made; // 届くのは4.2秒（12.6枚目）
+  const unseen = (...list) => Object.fromEntries(list.map((i) => [i, { net: -1 }]));
+  assert.equal(at(unseen(13, 14)), null);
+  assert.equal(at(unseen(13, 14, 15, 16)), null);
+  assert.equal(at(unseen(12, 13)), false); // 届いたすぐあとだけなら、そのあとの、動いていないネットは見えている
+  assert.equal(at({ ...unseen(13, 14), 15: { net: 0.3 } }), true);
+});
+
 // ネットの手前や奥を通り過ぎただけのボールも、動画ではネットの所に見える
 test('a ball seen at a net that does not move is left unknown', () => {
   const [s] = play({ people: FIVE, balls: [thrown([4, 6], 3.1, 1.1, { through: true })] });

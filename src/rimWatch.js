@@ -80,7 +80,9 @@ export function shrink(rgba) {
 const pixelDiff = (a, i, b, j) => Math.max(Math.abs(a[i] - b[j]), Math.abs(a[i + 1] - b[j + 1]), Math.abs(a[i + 2] - b[j + 2]));
 
 // ---------- カメラの小さな揺れを合わせる ----------
-const NET = { x0: Math.round(CX - 0.32 * PX), x1: Math.round(CX + 0.32 * PX), y0: Math.round(CY + 0.05 * PX), y1: Math.round(CY + 0.62 * PX) };
+// 小さい絵の中の範囲。リングからの m（x は中心から左右へ、y は下へ）で指す
+const area = (x, top, bottom) => ({ x0: Math.round(CX - x * PX), x1: Math.round(CX + x * PX), y0: Math.round(CY + top * PX), y1: Math.round(CY + bottom * PX) });
+const NET = area(0.32, 0.05, 0.62);
 const SHIFT = 4; // カメラの小さな揺れは、この画素数までずらして合わせる
 
 // 比べる画素（ネットとその下は、揺れや落ちたボールで変わるので使わない）
@@ -92,10 +94,10 @@ SHIFTS.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
 
 const level = (p) => FIXED.reduce((sum, i) => sum + p[i] + p[i + 1] + p[i + 2], 0) / (3 * FIXED.length);
 
-// b を何画素ずらすと a にいちばん重なるか → { move: 並びの中での、ずれの数, least: そのときの違いの合計 }
+// b を何画素ずらすと a にいちばん重なるか → { move: 並びの中での、ずれの数, least: そのときの違いの合計, far: ずらしきっても足りないか }
 function bestShift(a, b) {
   const light = level(a) - level(b); // 全体の明るさの違いは、ずれとみない
-  let best = 0, least = Infinity;
+  let best = 0, least = Infinity, far = false;
   for (const { dx, dy } of SHIFTS) {
     const move = (dy * N + dx) * 3;
     let sum = 0;
@@ -103,9 +105,9 @@ function bestShift(a, b) {
       const i = FIXED[k], j = i - move;
       sum += Math.min(120, Math.abs(a[i] - b[j] - light) + Math.abs(a[i + 1] - b[j + 1] - light) + Math.abs(a[i + 2] - b[j + 2] - light));
     }
-    if (sum < least) { least = sum; best = move; }
+    if (sum < least) { least = sum; best = move; far = Math.max(Math.abs(dx), Math.abs(dy)) === SHIFT; }
   }
-  return { move: best, least };
+  return { move: best, least, far };
 }
 
 // ---------- リングを追いかける ----------
@@ -178,39 +180,74 @@ export function createChooser(fps) {
 }
 
 // ---------- ネットの揺れ ----------
-const NET_DIFF = 28; // 画素の色がこれより違えば「変わった」
-const BALL_R = 0.2 * PX, MIN_BALL = 0.25;
+// 画素の色がこれより違えば「変わった」とみる：ネットの白さと背景の差の share 倍（はっきり写っているほど大きい。min〜max の間）
+const NET_DIFF = { share: 0.19, min: 12, max: 28 };
+const BALL_R = 0.2 * PX; // ボール1つ分の丸（ぼけた分も入れた半径）
+const BALL_PART = 1.6; // 丸で除いた所にも揺れはあるので、残った分をこの倍にして、ネット全体の揺れとみる
+const MIN_NET = 0.02; // これより小さい揺れは、揺れとみない（記録もしない）
+const UNDER = area(0.45, 0.62, 0.9), COVERED = 0.1; // ネットのすぐ下と、そこもこれより多く変わったら、人が前にいるとみる割合
 
-// ネットの場所のうち、1秒前（before）とも1秒後（after）とも変わった所の割合（0〜1）
-// balls：そのあたりに見えたボール [x, y, 自信]（リングからの m）。ボールの写った所は除く
-export function netSway(cur, before, after, balls) {
-  const others = [before, after].map((o) => ({ o, move: bestShift(cur, o).move }));
-  const round = balls.filter((b) => b[2] >= MIN_BALL).map(([x, y]) => [CX + x * PX, CY + y * PX]);
-  let all = 0, left = 0, moved = 0;
-  for (let y = NET.y0; y < NET.y1; y++) {
-    for (let x = NET.x0; x < NET.x1; x++) {
-      all++;
-      if (round.some(([bx, by]) => Math.hypot(x - bx, y - by) <= BALL_R)) continue;
-      left++;
-      const i = (y * N + x) * 3;
-      if (others.every(({ o, move }) => pixelDiff(cur, i, o, i - move) > NET_DIFF)) moved++;
-    }
+// ネットの場所のうち、1秒前（before）とも1秒後（after）とも変わった所の割合（0〜1）。見えないときは null
+// ボールがネットの前を通っただけのこともあるので、ボール1つで説明がつく分は除く。人が下から手を伸ばしているときと、カメラが動いて
+// 前後の絵と重ならないときは、分からない
+export function netSway(cur, before, after) {
+  const others = [before, after].map((o) => ({ o, ...bestShift(cur, o) }));
+  if (others.some((q) => q.far)) return null;
+  const diff = Math.max(NET_DIFF.min, Math.min(NET_DIFF.max, NET_DIFF.share * Math.min(contrast(before), contrast(after))));
+  const changed = (x, y) => others.every(({ o, move }) => pixelDiff(cur, (y * N + x) * 3, o, (y * N + x) * 3 - move) > diff);
+  const sway = Math.min(1, BALL_PART * beyondBall(NET, changed));
+  return sway >= MIN_NET && beyondBall(UNDER, changed) > COVERED ? null : sway;
+}
+
+// ネットの場所の、明るい所と暗い所の差
+function contrast(p) {
+  const light = [];
+  for (let y = NET.y0; y < NET.y1; y++) for (let x = NET.x0; x < NET.x1; x++) light.push((p[(y * N + x) * 3] + p[(y * N + x) * 3 + 1] + p[(y * N + x) * 3 + 2]) / 3);
+  light.sort((a, b) => a - b);
+  return light[Math.floor(light.length * 0.95)] - light[Math.floor(light.length * 0.05)];
+}
+
+// 範囲の中で changed(x, y) が成り立つ所の割合。ボール1つ分の丸を、いちばん減らせる所に置いて、その外だけを数える
+function beyondBall({ x0, x1, y0, y1 }, changed) {
+  const w = x1 - x0, all = w * (y1 - y0);
+  const rows = []; // 行ごとの、左端からの合計（丸の中の数をすぐに出すため）
+  for (let y = y0; y < y1; y++) {
+    const sum = [0];
+    for (let x = x0; x < x1; x++) sum.push(sum.at(-1) + (changed(x, y) ? 1 : 0));
+    rows.push(sum);
   }
-  return moved / (left >= all * 0.3 ? left : all); // ほとんどボールで隠れているときは、残りだけで決めない
+  const total = rows.reduce((sum, row) => sum + row[w], 0), inside = (x) => Math.max(0, Math.min(w, x - x0));
+  let least = total / all;
+  for (let cy = y0 - BALL_R; cy < y1 + BALL_R; cy += 2) for (let cx = x0 - BALL_R; cx < x1 + BALL_R; cx += 2) {
+    let left = all, moved = total;
+    rows.forEach((sum, i) => {
+      const dy = y0 + i - cy;
+      if (Math.abs(dy) > BALL_R) return;
+      const half = Math.sqrt(BALL_R * BALL_R - dy * dy), from = inside(Math.ceil(cx - half)), to = inside(Math.floor(cx + half) + 1);
+      left -= to - from;
+      moved -= sum[to] - sum[from];
+    });
+    least = Math.min(least, moved / left);
+  }
+  return least;
 }
 
 // ================= コマを順に見ていく =================
+// リングの近く（m）で見えたボールのうち、この自信以上のものを数える。ただし、直前のこの時間（秒）のうち、この割合より多く
+// 同じ所（m）に見えていたら、ボールではない（ゴールの板の模様など）
+const CLOSE = { x: 2, up: 2.5, down: 1, s: 0.2 }, SAME_SPOT = 0.12, USUAL_SEC = 3, USUAL = 0.3;
+export const NET_HIDDEN = -1; // frame.net がこれなら、ネットは見えなかった（人が前にいたなど）
+
 // add：コマを1枚ずつ渡す { frame, small, rim, m, look }。look() は、そのコマのリングのまわりを拡大してAIに見せ、
 // ボール [[x, y, 自信], …]（動画のpx）を返す。前後のコマと比べるので、1枚あとに呼ぶ
+// busy：リングの近くにボールが来ているか（1秒前までに来ていたか）。ネットが揺れるのは短い間なので、そのときは次のコマとの間も見て、
+// 小さい絵を between に渡す
 // 分かったことは frame に足す：rb＝拡大で見つけたボール、net＝ネットの揺れ
-const MIN_NET = 0.02; // これより小さい揺れは記録しない
 export function watchRim({ fps }) {
   const far = Math.max(1, Math.round(fps)); // 1秒
   const choose = createChooser(fps);
   const list = []; // 渡されたコマ（使い終わった絵は捨てる）
   let looked = 0, measured = 0; // 拡大するか決めた枚数・揺れを測った枚数
-
-  const ballsOf = ({ frame, rim, m }) => [...(frame.balls || []), ...(frame.rb || [])].map(([x, y, s]) => [(x - rim.x) / m, (y - rim.y) / m, s]);
 
   async function lookAgain() {
     const e = list[looked];
@@ -224,13 +261,22 @@ export function watchRim({ fps }) {
   function measure() {
     const i = measured, before = Math.max(0, i - far), after = Math.min(list.length - 1, i + far);
     if (before < i && after > i) {
-      const near = [i, before, after].flatMap((j) => ballsOf(list[j]));
-      const v = netSway(list[i].small, list[before].small, list[after].small, near);
-      if (v >= MIN_NET) list[i].frame.net = Math.round(v * 1000) / 1000;
+      const { small, mid, frame } = list[i];
+      const sway = Math.max(...[small, mid].filter(Boolean).map((p) => netSway(p, list[before].small, list[after].small) ?? NET_HIDDEN));
+      if (sway === NET_HIDDEN || sway >= MIN_NET) frame.net = Math.round(sway * 1000) / 1000;
     }
+    list[i].mid = null;
     if (i - far >= 0) list[i - far].small = null;
     measured++;
   }
+
+  // 見えたボールの、リングからの場所（m）と自信
+  const ballsOf = ({ frame, rim, m }) => [...(frame.balls || []), ...(frame.rb || [])].map(([x, y, s]) => ({ x: (x - rim.x) / m, y: (y - rim.y) / m, s }));
+  const ballNear = (e, i) => ballsOf(e).some(({ x, y, s }) => {
+    if (s < CLOSE.s || Math.abs(x) > CLOSE.x || y < -CLOSE.up || y > CLOSE.down) return false;
+    const before = list.slice(Math.max(0, i - Math.round(USUAL_SEC * fps)), i);
+    return before.filter((b) => ballsOf(b).some((q) => Math.hypot(q.x - x, q.y - y) < SAME_SPOT)).length < USUAL * USUAL_SEC * fps;
+  });
 
   return {
     async add(entry) {
@@ -238,6 +284,11 @@ export function watchRim({ fps }) {
       if (looked < list.length - 1) await lookAgain();
       while (measured + far < looked) measure();
     },
+    busy() {
+      const from = Math.max(0, list.length - 1 - far);
+      return list.slice(from).some((e, k) => ballNear(e, from + k));
+    },
+    between(small) { list.at(-1).mid = small; },
     async finish() {
       while (looked < list.length) await lookAgain();
       while (measured < list.length) measure();

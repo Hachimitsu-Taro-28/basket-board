@@ -107,6 +107,7 @@ async function findRim({ v, detector, calibration, detectAll, shouldStop }) {
 }
 
 // リングのまわりを、解析の間ずっと見張る。add は、AIの結果を入れたコマ frame と、そのコマに見えたリング rims を渡す
+// busy() の間は、次のコマとの間へ動画を進めて between() を呼ぶと、そこのネットも見る
 function watchRing({ v, detector, fps, start }) {
   const { m } = start, follow = followRing(start, m);
   const ctx = newCanvas(SMALL, SMALL, { willReadFrequently: true });
@@ -116,10 +117,11 @@ function watchRing({ v, detector, fps, start }) {
   };
   const zooms = [newCanvas(LOOK_PX, LOOK_PX), newCanvas(LOOK_PX, LOOK_PX)]; // もう一度見せるかは1枚あとに決まるので、2枚を交互に使う
   const watch = watchRim({ fps });
-  let count = 0;
+  let count = 0, last = start; // last：いちばん新しいリングの場所
   return {
     async add(frame, rims) {
       const { rim, small } = follow(rims, picture);
+      last = rim;
       if (rim !== start) frame.rim = [Math.round(rim.x), Math.round(rim.y)];
       const zoom = zooms[count++ % 2], area = zoomArea(rim, m, v.videoWidth, v.videoHeight);
       drawSquare(zoom, v, area);
@@ -130,6 +132,8 @@ function watchRing({ v, detector, fps, start }) {
           .map((b) => [Math.round(b.x), Math.round(b.y), round2(b.score)]),
       });
     },
+    busy: () => watch.busy(),
+    between: () => watch.between(picture(last)),
     finish: () => watch.finish(),
   };
 }
@@ -191,7 +195,11 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
       };
       if (balls.length) frame.balls = balls.map((b) => [Math.round(b.x + roi.x), Math.round(b.y + roi.y), round2(b.score)]);
       frames.push(frame);
-      if (watch) await watch.add(frame, rimsOf(rims));
+      if (watch) {
+        await watch.add(frame, rimsOf(rims));
+        const half = t + 0.5 / fps;
+        if (watch.busy() && half < duration) { await seekTo(v, half); watch.between(); }
+      }
       const elapsed = (performance.now() - started) / 1000;
       onProgress && onProgress({ done: i + 1, total, secondsLeft: (elapsed / (i + 1)) * (total - i - 1) });
     }
