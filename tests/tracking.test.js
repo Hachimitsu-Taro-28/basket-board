@@ -508,6 +508,24 @@ test('someone at the edge who moves some of the time is a player', () => {
   assert.deepEqual(teamsOf([runner(5), (f) => ({ x: f < 45 ? 1 : 1 + (f - 45) * 0.3, y: 9 })], 75), ['a2', 'a1']);
 });
 
+test('someone who stays just outside the lines is not a player, however short', () => {
+  // ゴールのうしろにしゃがんで撮っている人など。少し動いてもコートに入らない
+  assert.deepEqual(teamsOf([runner(5), (f) => (f > 20 && f < 28 ? still(10.4, -0.2)(f) : null)], 45), ['a1', 'refnull']);
+  assert.deepEqual(teamsOf([runner(5), (f) => (f < 10 ? { x: 4, y: 14.3 } : { x: 4 + (f - 10) * 0.2, y: 14.3 - (f - 10) * 0.2 })], 45), ['a2', 'a1']); // 外から投げ入れて、中に入る選手
+});
+
+test('something at the edge of the video that never moves is not a player', () => {
+  // 動画の右端に少しだけ写り込んだ床や靴など（この動画の幅は 1300）
+  const cut = (x, y) => (f) => (f > 20 && f < 26 ? still(x, y)(f) : null);
+  const teamsIn = (people) => {
+    const { result, keys } = scene(people, 45);
+    const tr = buildTracks({ ...result, videoW: 1300, videoH: 1400 }, calibration, teams, {});
+    return keys.map((k) => marks(tr, k.filter(Boolean)).join());
+  };
+  assert.deepEqual(teamsIn([runner(5), (f) => { const p = cut(12.8, 11.3)(f); return p && { ...p, x: 12.8 }; }]), ['a1', 'refnull']);
+  assert.deepEqual(teamsIn([runner(5), cut(12.2, 11.3)]), ['a1', 'a2']); // 端に接していなければ、選手かもしれない
+});
+
 test('a still person whose team was told by hand stays a player', () => {
   const people = [runner(5), still(1, 12.7)];
   assert.deepEqual(teamsOf(people, 75, { ...teams, a: [{ c: RED, at: '3:1' }] }), ['a2', 'a1']); // 色を登録した本人
@@ -553,4 +571,39 @@ test('two swaps a few seconds apart are put right together', () => {
   const { result, keys } = scene([back(3, 1, WHITE, []), back(7, -1, BLACK, [60, 75])], 135);
   const tr = buildTracks(result, calibration, teams, {});
   assert.deepEqual(keys.map((k) => marks(tr, k).length), [1, 1]);
+});
+
+// 味方3人が、輪になってとなりの人の場所へ移る（wait コマ目から len コマかけて。turn：回る向き）。hide[i]：i 人目が見つからないコマ（から・まで）
+function circle({ wide, len, face, turn, hide }, wait = 6) {
+  const third = (Math.PI * 2) / 3;
+  return scene([0, 1, 2].map((i) => (f) => {
+    if (f >= hide[i][0] && f < hide[i][1]) return null;
+    const angle = face + third * (i + turn * Math.min(1, Math.max(0, (f - wait) / len)));
+    const far = wide + 0.35 * Math.max(0, wait - f, f - wait - len); // 近づいてきて、また離れていく
+    return { x: 7 + far * Math.cos(angle), y: 6 + far * Math.sin(angle) };
+  }), wait * 2 + len + 1);
+}
+const CIRCLES = [
+  { wide: 0.6, len: 4, face: 1, turn: 1, hide: [[7, 8], [6, 8], [7, 8]] },
+  { wide: 1.3, len: 3, face: 1, turn: -1, hide: [[6, 8], [7, 8], [8, 9]] },
+  { wide: 1, len: 4, face: 3.5, turn: 1, hide: [[7, 9], [8, 10], [9, 10]] },
+  { wide: 1.1, len: 3, face: 2.5, turn: 1, hide: [[7, 8], [7, 8], [8, 9]] },
+];
+
+test('three teammates who change places in a circle keep their own marks', () => {
+  for (const one of CIRCLES) {
+    const { result, keys } = circle(one);
+    const tr = buildTracks(result, calibration, teams, {});
+    const own = keys.map((k) => marks(tr, k));
+    assert.deepEqual(own.map((m) => m.length), [1, 1, 1], JSON.stringify(one));
+    assert.equal(new Set(own.flat()).size, 3);
+  }
+});
+
+test('while the team colours are being registered, a quicker answer comes first and the full one follows', () => {
+  const { result, keys } = circle(CIRCLES[0]);
+  const same = (tr) => keys.every((k) => marks(tr, k).length === 1);
+  assert.equal(same(buildTracks(result, calibration, teams, {}, null, true)), false); // 速い計算では、輪の入れ替わりまでは直らない
+  assert.equal(same(buildTracks(result, calibration, teams, {})), true);
+  assert.equal(same(buildTracks(result, calibration, teams, {}, null, true)), true); // もう良い答えがあれば、それを使う
 });

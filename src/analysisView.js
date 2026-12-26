@@ -185,7 +185,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   // ================= 追跡の計算 =================
   function recompute() {
     if (state.result && calibration.ready) {
-      state.tracking = buildTracks(state.result, calibration, state.teams, state.edits, state.numbers);
+      state.tracking = buildTracks(state.result, calibration, state.teams, state.edits, state.numbers, state.picking || !teamsReady());
       // 選んでいたチェーンを、計算し直した結果の中で探し直す
       if (state.selected) {
         const key = state.selected.pts.find((p) => state.tracking.keyToChain.has(p.key))?.key;
@@ -248,12 +248,19 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     if (!state.picking) return true;
     if (!teamsReady() && !confirm('赤と青の両方を登録しないと、チーム分けはされません。閉じますか？')) return false;
     stopPicking();
+    if (teamsReady()) recompute(); // 登録中は早く答えを出していたので、ここでくわしく調べる
     return true;
   }
 
-  teamBtn.addEventListener('click', () => (state.picking ? stopPicking() : startPicking()));
-  $('team-done').addEventListener('click', () => {
-    if (finishPicking() && teamsReady() && onTeamsDone) onTeamsDone();
+  teamBtn.addEventListener('click', () => (state.picking ? finishPicking() : startPicking()));
+  const doneBtn = $('team-done'), doneText = doneBtn.textContent;
+  doneBtn.addEventListener('click', () => {
+    if (teamsReady()) doneBtn.textContent = '番号を付けています…'; // 長い動画では数秒かかる
+    requestAnimationFrame(() => setTimeout(() => {
+      const done = finishPicking();
+      doneBtn.textContent = doneText;
+      if (done && teamsReady() && onTeamsDone) onTeamsDone();
+    }));
   });
   $('team-reset').addEventListener('click', () => {
     if (!confirm('登録した色をすべて消しますか？')) return;

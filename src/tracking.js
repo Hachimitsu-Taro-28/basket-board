@@ -21,6 +21,7 @@ const MIN_SHOW_SEC = 0.6; // これより短くしか見つからなかった人
 // コートの端（線から edge m 以内）か外で、見えていた時間（合わせて sec 秒以上）のうち share より長く、within m の中から動かない人は、見物の人や係とみる
 // （6分の試合では、選手が同じ所にいたのは長くても14秒。見物の人は、ほとんどの時間がこの中だった）
 const STILL = { sec: 20, within: 0.5, share: 0.7, edge: 1.5 };
+const CUT = { px: 4, share: 0.9 }; // 枠が動画の端（px 以内）で切れている割合が share 以上なら、端に写り込んだだけのものとみる
 
 // 手直しした枠が3分の1以上あれば、その人への手直しとして従う
 // （前の版で短く途切れていた所だけを直した記録で、選手まるごとが変わらないように）
@@ -29,11 +30,15 @@ function byHand(pts, name) {
   return given.length * 3 >= pts.length && given.length ? mostCommon(given) : null;
 }
 
-// 見物の人・係・棒の見間違いなどのように、コートの端か外で、ほとんど動かないか
-function isStill(pts, fps) {
-  if (pts.length < STILL.sec * fps) return false;
+// 見物の人・係・棒の見間違いなどのように、コートの端か外で、ほとんど動かないか。
+// 線の外にいる人（ゴールのうしろで撮っている人など）と、動画の端で切れたもの（床や靴など）は、短くしか見つからなくても決める
+function isStill(pts, { fps, videoW, videoH }) {
   const middle = (k) => pts.map((p) => p[k]).sort((a, b) => a - b)[pts.length >> 1], x = middle('x'), y = middle('y');
-  return !insideCourt(x, y, -STILL.edge) && pts.filter((p) => Math.hypot(p.x - x, p.y - y) <= STILL.within).length >= STILL.share * pts.length;
+  if (pts.filter((p) => Math.hypot(p.x - x, p.y - y) <= STILL.within).length < STILL.share * pts.length) return false;
+  const share = (f) => pts.filter(f).length / pts.length;
+  if (pts.length >= STILL.sec * fps && !insideCourt(x, y, -STILL.edge)) return true;
+  if (!insideCourt(x, y, 0) && share((p) => insideCourt(p.x, p.y, -1)) < ENTERED) return true; // 外から投げ入れたあとで、中に入ってくる選手は除く
+  return share(({ box: [x0, , x1, y1] }) => x0 <= CUT.px || x1 >= videoW - CUT.px || y1 >= videoH - CUT.px) >= CUT.share;
 }
 
 // 6人以上いるチームからは、色で決めきれていない人だけを、迷いの大きい順に、まだ5人いない反対のチームへ移す
@@ -125,12 +130,13 @@ function alreadyRight(tracks, edits, before, auto) {
 
 // saved：保存したときの番号（下の numbers が作ったもの）。あれば、なるべく同じ番号を付ける。
 // 計算のしかたが新しくなって付く順番が変わっても、開き直したファイルの番号が変わらないようにするため
-export function buildTracks(result, calibration, teams, edits, saved) {
+// quick：つなぎ方をくわしく調べず、早く答えを出す（チームの色の登録中）
+export function buildTracks(result, calibration, teams, edits, saved, quick = false) {
   const fps = result.fps;
   const dt = 1 / fps;
 
   // ---------- 1. 同じ人どうしのつながりに、手直しを重ねる ----------
-  const { tracks, swapPoint } = linkPlayers(result, calibration, teams);
+  const { tracks, swapPoint } = linkPlayers(result, calibration, teams, quick);
   const chains = [], told = new Set([...(teams.a || []), ...(teams.b || [])].map(({ at }) => at)); // told：チームの色を登録した本人の枠
   for (const { pts: found, team, clear } of joinByHand(tracks, edits)) {
     const pts = [];
@@ -142,7 +148,7 @@ export function buildTracks(result, calibration, teams, edits, saved) {
     // 1回しか見つからなかったもの（見間違いが多い）は捨てる。ただし手動で直したものは残す
     if (!pts.length || (pts.length < 2 && !pts[0].hasEdit)) continue;
     const manualTeam = byHand(pts, 'team'), label = byHand(pts, 'label');
-    const ignored = label == null && !pts.some((p) => told.has(p.key)) && isStill(pts, fps);
+    const ignored = label == null && !pts.some((p) => told.has(p.key)) && isStill(pts, result);
     chains.push({
       team: manualTeam ?? (ignored ? 'ref' : team),
       manualTeam: manualTeam != null,
