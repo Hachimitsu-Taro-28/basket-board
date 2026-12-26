@@ -39,6 +39,13 @@ test('the holder keeps the ball until someone else is seen with it', () => {
   assert.deepEqual(passes(p), ['A>B']);
 });
 
+test('who may be touching the ball in one picture is told with how strong the hint is', () => {
+  const p = make(6, { A: { have: { 1: 0.8, 2: 0.3 } }, B: { have: { 2: 0.9, 3: 0.1 } } });
+  const at = (i) => p.touching(i).map(([c, v]) => [c.label, v]);
+  assert.deepEqual([at(0), at(1), at(3), at(99)], [[], [['A', 3.4]], [], []]);
+  assert.deepEqual(at(2), [['A', 1.2], ['B', 3.4]]);
+});
+
 test('one weak mistake in the middle does not steal the ball', () => {
   assert.deepEqual(runs(make(12, { A: { have: { 0: 0.8, 3: 0.9, 6: 0.8 } }, B: { have: { 4: 0.5 } } })), [['A', 0, 9]]);
 });

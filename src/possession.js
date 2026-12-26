@@ -58,7 +58,8 @@ function hintOf(d, balls, clear) {
 // shots：シュートの一覧（shots.js の mergeShots）。あれば、これに載っているものだけをシュートとする
 //   無い（null）ときは、AIが見た「打つ姿勢」から決める（リングを見張っていない、前の版の解析）
 // → { runs: [{ chain, t0, t1, shot, last: 最後に見えた時刻, firm: 確かか }], passes: [{ from, to, t, x0, y0, x1, y1 }], holderAt(t),
-//     likely(i, chain): i 枚目までを見て、その人が持っていそうな度合い（いちばんありそうな人が 0、ほかはマイナス） }
+//     likely(i, chain): i 枚目までを見て、その人が持っていそうな度合い（いちばんありそうな人が 0、ほかはマイナス）,
+//     touching(i): i 枚目で、ボールに触れていそうな人と、手がかりの強さ [[chain, 強さ]] }
 // ボールを調べていない解析結果なら null
 export function buildPossession(result, tracking, edits = {}, shots = null) {
   if (!result || !result.hoops) return null;
@@ -172,6 +173,7 @@ export function buildPossession(result, tracking, edits = {}, shots = null) {
     passes,
     holderAt: (t) => runs.find((r) => t >= r.t0 - EPS && t < r.t1 - EPS)?.chain || null,
     likely: (i, chain) => (chains.includes(chain) ? scores[i][chains.indexOf(chain) + 2] - Math.max(...scores[i]) : -Infinity),
+    touching: (i) => [...(hints[i] ?? [])].filter(([, h]) => h.v > 0).map(([k, h]) => [chains[k], h.v]),
   };
 }
 
