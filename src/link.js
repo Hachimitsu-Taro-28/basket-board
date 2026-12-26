@@ -7,7 +7,7 @@
 // 1. 1コマずつ、全員の合計がいちばん小さくなる組み合わせでつなぐ（最初の答え）
 // 2. 2人の「ここから先」か「この間だけ」を入れ替えて合計が下がるなら入れ替える。下がらなくなるまで続ける（swaps.js）
 // 3. 確実にどちらのチームか分かった人と、「無効」に登録した本人の服の色を見本に足し、2 をもう一度（影や照明で色が違って見える人のため）
-// 4. 同じチームでも人によって違う、見た目（上着とパンツの色・背の高さ・背番号）を手がかりに足し、2 をもう一度
+// 4. 同じチームでも人によって違う、見た目（上着とパンツの色・背の高さ）と、背番号を手がかりに足し、2 をもう一度
 // 5. 3人以上が同時に入れ替わった所を、まとめて組み直す（regroup.js）
 //
 // 手直しはここでは使わない。1人直しただけで、ほかの人の印まで変わらないようにするため。
@@ -15,7 +15,7 @@ import { packPalette, paletteSim } from './colors.js';
 import { regroup } from './regroup.js';
 import { unpackDigits } from './shirtReader.js';
 import { cutTwins, findShirts, shirtOf, trimEnds } from './shirts.js';
-import { canReach, improve, MAX_LOST_SEC, min3, seam, TEAM, Track } from './swaps.js';
+import { canReach, improve, leastOf, MAX_LOST_SEC, seam, Track } from './swaps.js';
 
 // ---------- 点数の重み（正解を目で付けた中継の動画と、固定カメラの動画で決めた） ----------
 const STAND = 0.25; // 止まっていても位置がずれて見える幅（m）
@@ -28,12 +28,13 @@ const LOST = 1.4; // 見失っている間（1/3秒ごと）
 const LOST_HIDDEN = 0.6; // 見失っている間でも、ほかの人の陰にいるはずのとき
 const APPEAR = 8; // コートの途中で急に現れる・消える
 const APPEAR_EDGE = 2; // コートや画面の端で現れる・消える
+const TEAM = 2.5; // 服の色とチームの食い違い
 const REF = 1.2; // AIが審判と見分けた人を選手とする・見分けていない人を無効とする
 const LOOK = [ // 見た目が違う2つの枠を同じ人とする（1組ごと）。時間が離れた組ほど軽くする（sec 秒ごとに約3分の1）
   { weight: 0.95, sec: 1.5 }, // すぐ前後の見た目。同じ場所・同じ明るさで比べられるので、1組を重く見る
   { weight: 0.035, sec: 40 }, // 長い間の見た目。1組は軽くても、たくさん集まると確かになる（混み合いで服が見えない間も越えられる）
 ];
-const SHIRT = { weight: 5, middle: 0.5 }; // 背番号の近さの強さと、同じ人らしさの境目
+const SHIRT = { weight: 0.5, floor: 0.1, other: 0.15 }; // 背番号の食い違いの重さ、読み間違いの割合（これより強くは決めつけない）、どの番号でもない人らしさ
 const MOST_CUTS = 60; // 手直しで調べる、入れ替わりの始まりと終わりの候補の数
 const SMOOTH = 4; // 元に戻ったとみるのは、そこで入れ替わっても動きの損がこれより小さい所だけ
 const NEAR_NOW = 1; // 手直しで入れ替える所を探すとき、いまから離れる（1秒ごと）
@@ -80,7 +81,9 @@ function link(people, teams, s, quick) {
     tracks = improve(tracks, s);
   }
   s.look = learnLook(tracks, all, s);
-  if (s.look) tracks = improve(tracks, s);
+  s.shirts = findShirts(all);
+  if (s.shirts) judgeShirts(all, s.shirts);
+  if (s.look || s.shirts) tracks = improve(tracks, s);
   if (!quick) tracks = regroup(tracks, s);
   tracks = cutTwins(trimEnds(tracks, s.fps), s.shirts, (pts) => teamOf(pts).team);
   return tracks.map((pts) => {
@@ -169,6 +172,22 @@ function judgeTeams(all, { a, b, ref }) {
     d.sight = w;
     d.unlike = !ready || Math.min(ga, gb, gr) > COLOR_FAR;
     d.bad = (d.r ? [A + REF, B + REF, 0] : [A, B, Math.min(Math.min(A, B) + REF, gr / 10 + 0.3)]).map((v) => v * w);
+    d.who = d.bad.map((v) => v * TEAM);
+  }
+}
+
+// 「だれか」の候補を、チームだけから、背番号ごと・そのほかの選手・無効に細かく分け、読み取りとの食い違いも足す（who）。
+// 1人は1つの番号を着ているので、違う番号に見えた枠が混ざるほど、点数が悪くなる
+function judgeShirts(all, { names, of }) {
+  const kinds = [...names, { team: 'a' }, { team: 'b' }, { team: 'ref' }];
+  for (const d of all) {
+    const read = of.get(d), most = read && Math.max(...read.v), team = read && names[read.at].team;
+    d.who = kinds.map((k, i) => {
+      const color = TEAM * d.bad[['a', 'b', 'ref'].indexOf(k.team)];
+      if (!read) return color;
+      const like = k.team !== team ? 0 : k.number === undefined ? SHIRT.other : read.v[i - read.at];
+      return color + SHIRT.weight * Math.max(0, Math.log((most + SHIRT.floor) / (like + SHIRT.floor)));
+    });
   }
 }
 
@@ -304,11 +323,11 @@ function firstLinks(people, s) {
     open = open.filter((pts) => list[0].t - pts[pts.length - 1].t <= MAX_LOST_SEC * 0.6);
     const cost = open.map((pts) => {
       const n = pts.length, a = pts[n - 1], z = n > 1 ? pts[n - 2] : null;
-      const bad = [0, 0, 0];
-      for (const d of pts.slice(-6)) for (let k = 0; k < 3; k++) bad[k] += d.bad[k];
-      const now = min3(...bad);
+      const who = [0, 0, 0];
+      for (const d of pts.slice(-6)) for (let k = 0; k < 3; k++) who[k] += d.who[k];
+      const now = Math.min(...who);
       return list.map((d) => (canReach(a, d)
-        ? s.link(z, a, d) + TEAM * (min3(bad[0] + d.bad[0], bad[1] + d.bad[1], bad[2] + d.bad[2]) - now) - 1.3 * APPEAR
+        ? s.link(z, a, d) + leastOf(who, d.who) - now - 1.3 * APPEAR
         : 0)); // 0以上なら、つながない方がよい
     });
     const used = new Set();
@@ -361,27 +380,13 @@ function learnLook(tracks, all, s) {
   const seen = all.filter((d) => d.cover < 0.25);
   const players = tracks.filter((pts) => pts.length >= 4).map((pts) => ({ team: teamOf(pts).team, pts })).filter((p) => p.team !== 'ref');
   const parts = [colorLooks(seen, 'torso'), colorLooks(seen, 'shorts'), heightLooks(seen)].map((looks) => weigh(looks, players)).filter(Boolean);
-  s.shirts = findShirts(all);
   // 1つの数字の列につなぐ。違いが大きいものほど強く効くように、強さの分だけ伸ばしておく
-  // 並び：色と背の高さ、それが見えていた枠の数、番号ごとのらしさ、その合計（読めた枠だけ）
   for (const d of all) d.look = null;
-  const looks = new Map();
-  for (const d of seen) if (parts.length && parts.every((p) => p.looks.has(d))) looks.set(d, parts.flatMap((p) => p.looks.get(d).map((v) => v * Math.sqrt(p.weight))));
-  const size = looks.size ? looks.values().next().value.length : 0, names = s.shirts?.names.length ?? 0;
-  if (!size && !names) return null;
-  for (const d of all) {
-    const look = looks.get(d), shirt = s.shirts?.of.get(d);
-    if (!look && !shirt) continue;
-    d.look = new Float64Array(size + 1 + names + 1);
-    if (look) { d.look.set(look); d.look[size] = 1; }
-    shirt?.v.forEach((v, i) => {
-      d.look[size + 1 + shirt.at + i] = v * Math.sqrt(SHIRT.weight);
-      d.look[size + 1 + names] += v * Math.sqrt(SHIRT.weight);
-    });
+  for (const d of seen) {
+    if (parts.every(({ looks }) => looks.has(d))) d.look = Float64Array.from(parts.flatMap(({ looks, weight }) => looks.get(d).map((v) => v * Math.sqrt(weight))));
   }
-  // 掛け合わせた数にかける重み。数の所は、同じ人らしさの境目を引く分
-  const sign = [...new Array(size).fill(1), -parts.reduce((n, p) => n + p.weight * p.middle, 0), ...new Array(names).fill(1), -SHIRT.middle];
-  return lookScore(sign, s);
+  const size = seen.find((d) => d.look)?.look.length;
+  return size ? lookScore(size, parts.reduce((n, p) => n + p.weight * p.middle, 0), s) : null;
 }
 
 // 見た目を、足し算だけで比べられる数字の列（長さ1）にする → Map(枠 → 数字の列)
@@ -449,9 +454,8 @@ function weigh(looks, players) {
 
 // 1人分のつなぎ方の中の、すべての枠の組の「同じ人らしさ」（時間が離れた組ほど軽くする）を足す。
 // 前からと後ろからの累計を持っておくと、どこで入れ替えても、累計どうしの掛け算だけで得が分かる
-// sign：数字の列を掛け合わせるときの、それぞれの重み（learnLook）
-function lookScore(sign, { fps, frames }) {
-  const N = sign.length;
+function lookScore(size, middle, { fps, frames }) {
+  const N = size + 1; // 最後の1つは、見えていた枠の数
   const spans = LOOK.map(({ weight, sec }) => ({
     weight: weight / (fps * fps),
     fade: Float64Array.from({ length: frames + 1 }, (_, n) => Math.exp(-n / (sec * fps))), // n コマ離れたときの重み
@@ -471,7 +475,8 @@ function lookScore(sign, { fps, frames }) {
         continue;
       }
       if (!look) continue;
-      for (let m = 0; m < N; m++) sums[to + m] += look[m];
+      for (let m = 0; m < size; m++) sums[to + m] += look[m];
+      sums[to + size]++;
     }
     return sums;
   }
@@ -488,7 +493,7 @@ function lookScore(sign, { fps, frames }) {
       const a2 = x < A.n ? fade[A.pts[x].fi - f] : 0, b2 = y < B.n ? fade[B.pts[y].fi - f] : 0;
       for (let m = 0, i = k * N; m < N; m++, i++) {
         before[i] = a * pa[u + m] - b * pb[v + m];
-        after[i] = (b2 * rb[v + m] - a2 * ra[u + m]) * weight * sign[m];
+        after[i] = (b2 * rb[v + m] - a2 * ra[u + m]) * weight * (m < size ? 1 : -middle);
         c.all += before[i] * after[i];
       }
     });
@@ -523,8 +528,8 @@ function lookScore(sign, { fps, frames }) {
       spans.forEach(({ weight, fade }, k) => {
         const past = A.past[k], rest = B.rest[k], i = x * N, j = y * N;
         let sum = 0;
-        for (let m = 0; m < N; m++) sum += past[i + m] * rest[j + m] * sign[m];
-        all += sum * weight * fade[far];
+        for (let m = 0; m < size; m++) sum += past[i + m] * rest[j + m];
+        all += (sum - middle * past[i + size] * rest[j + size]) * weight * fade[far];
       });
       return all;
     },

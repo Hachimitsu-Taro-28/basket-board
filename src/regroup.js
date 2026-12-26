@@ -4,7 +4,7 @@
 // そこで、動画を短い区切りに分けて、次の2つを試す。
 //   1. ある時刻で全員を前と後ろに切り、合計がいちばん小さくなる組み合わせにつなぎ直す（何人の入れ替わりでも、1回で決まる）
 //   2. わざと損な入れ替えを1つしてから、もう1つか2つ手を続けると、合わせて得になるものを探す（少しずつ違う時刻に入れ替わったとき）
-import { bestSwap, canReach, MAX_LOST_SEC, min3, seam, swapAll, TEAM, Track } from './swaps.js';
+import { bestSwap, canReach, leastOf, MAX_LOST_SEC, seam, swapAll, Track } from './swaps.js';
 
 const PART_SEC = 30; // 1つの区切りの長さ
 const AROUND_SEC = 3; // わざと入れ替えた時刻の前後で、続きの手を探す長さ
@@ -43,10 +43,10 @@ function indexAt(p, f) {
 // 切り出した中だけの計算で、動画全体の点数の変わり方が分かる
 function cutPart(t, f0, f1, s) {
   const i = Math.max(0, indexAt(t.pts, f0) - 2), j = Math.min(t.n, indexAt(t.pts, f1) + 2), pts = t.pts.slice(i, j), n = pts.length;
-  const bad = (from, to) => t.bad.map((sum) => sum[to] - sum[from]);
+  const who = (from, to) => { const past = t.whoBefore(from); return t.whoBefore(to).map((v, k) => v - past[k]); };
   const own = { prev: undefined, lost: new Map() }; // 計算の覚えは、元の枠と分ける
-  if (i > 0) pts[0] = { ...pts[0], ...own, head: { t, i }, bad: bad(0, i + 1), ahead: s.look?.ahead(t, i + 1) };
-  if (j < t.n) pts[n - 1] = { ...pts[n - 1], ...own, tail: { t, j }, bad: bad(n === 1 ? 0 : j - 1, t.n), behind: s.look?.behind(t, j - 1) };
+  if (i > 0) pts[0] = { ...pts[0], ...own, head: { t, i }, who: who(0, i + 1), ahead: s.look?.ahead(t, i + 1) };
+  if (j < t.n) pts[n - 1] = { ...pts[n - 1], ...own, tail: { t, j }, who: who(n === 1 ? 0 : j - 1, t.n), behind: s.look?.behind(t, j - 1) };
   return new Track(pts, s);
 }
 function backToWhole({ pts, n }) {
@@ -157,8 +157,7 @@ function forcedSwaps(A, B, s, from, to) {
     if (y > 0 && x < A.n && !canReach(b[y - 1], a[x])) continue;
     let gain = seam(a, x, a, x, s) + seam(b, y, b, y, s) - seam(a, x, b, y, s) - seam(b, y, a, x, s);
     if (gain < -FORCED_MOVE) continue;
-    const d = [0, 1, 2].map((k) => B.bad[k][B.n] - B.bad[k][y] - A.bad[k][A.n] + A.bad[k][x]); // 入れ替えると、A の色の食い違いがどれだけ増えるか
-    gain += A.team + B.team - TEAM * (min3(...d.map((v, k) => A.bad[k][A.n] + v)) + min3(...d.map((v, k) => B.bad[k][B.n] - v)));
+    gain += A.odd + B.odd - leastOf(A.whoBefore(x), B.whoAfter(y)) - leastOf(B.whoBefore(y), A.whoAfter(x));
     if (gain < -FORCED) continue;
     if (s.look) gain += s.look.gain(A, B, { f, x, y, looked: false });
     if (gain < -FORCED) continue;
@@ -206,14 +205,14 @@ class Matcher {
       const x = indexAt(t.pts, f), before = t.pts[x - 1], after = t.pts[x];
       const a = before && f - before.fi <= gap ? before : null, b = after && after.fi - f < gap ? after : null;
       if (before && after && !(a && b)) continue; // 長く見失っている途中では切らない
-      if (a) heads.push({ t, x, a, z: t.pts[x - 2] || null, bad: t.bad.map((sum) => sum[x]), mate: b ? tails.length : -1 });
-      if (b) tails.push({ t, x, b, next: t.pts[x + 1] || null, bad: t.bad.map((sum) => sum[t.n] - sum[x]), alone: !a });
+      if (a) heads.push({ t, x, a, z: t.pts[x - 2] || null, who: t.whoBefore(x), mate: b ? tails.length : -1 });
+      if (b) tails.push({ t, x, b, next: t.pts[x + 1] || null, who: t.whoAfter(x), alone: !a });
     }
     const nh = heads.length, nt = tails.length, n = Math.max(nh, nt);
     if (!nh || !nt || nh + nt < 3) return null;
     // つながないとき：前の人はここで消え、後ろの人はここで現れる
-    for (const h of heads) h.cost = s.end(h.a) + TEAM * min3(...h.bad);
-    for (const q of tails) q.cost = s.start(q.b) + (q.next ? s.link(null, q.b, q.next) : 0) + TEAM * min3(...q.bad);
+    for (const h of heads) h.cost = s.end(h.a) + Math.min(...h.who);
+    for (const q of tails) q.cost = s.start(q.b) + (q.next ? s.link(null, q.b, q.next) : 0) + Math.min(...q.who);
 
     if (this.cost.length < n * n) this.cost = new Float64Array(n * n);
     const { cost } = this, joined = new Uint8Array(n * n), table = (this.tables[f] ??= new Float64Array(this.seats ** 2).fill(NaN));
@@ -257,7 +256,7 @@ class Matcher {
     const { s } = this, one = h.t === q.t;
     if (!one && !canReach(h.a, q.b)) return Infinity;
     const cost = s.link(h.z, h.a, q.b) + (q.next ? s.link(h.a, q.b, q.next) : 0)
-      + TEAM * min3(h.bad[0] + q.bad[0], h.bad[1] + q.bad[1], h.bad[2] + q.bad[2]);
+      + leastOf(h.who, q.who);
     return s.look ? cost - s.look.between(h.t, h.x, q.t, q.x) : cost;
   }
 }

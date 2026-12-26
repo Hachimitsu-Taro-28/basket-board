@@ -1,7 +1,6 @@
 // つなぎ方を良くする①：2人の「ここから先」か「この間だけ」を入れ替えて、不自然さの合計を下げていく（下がらなくなるまで）
 // 点数の付け方（s）は link.js の scoring が作る。3人以上が同時に入れ替わった所は、regroup.js が組み直す
 
-export const TEAM = 2.5; // 服の色とチームの食い違い
 export const MAX_LOST_SEC = 4; // これより長く見失ったら、つながない
 const REACH = 2; // 次に見つかるまでに動ける距離は、足元のぶれ（m）と
 const RUN = 6; // 走る速さ（m/秒）の分まで
@@ -10,7 +9,12 @@ const CHUNK_SEC = 15; // 先に整える区切りの長さ
 const LOOK_MAX = 6; // 見た目で変わる点数の、およその上限（これより悪い入れ替えは調べない）
 const DOORS = 40; // 離れた2つの出会いの間を入れ替える手で、調べる出会いの数（多いと遅くなる）
 
-export const min3 = (a, b, c) => (a < b ? (a < c ? a : c) : (b < c ? b : c));
+// p と q（それぞれの人だとしたときの食い違い）を足した中で、いちばん小さいもの
+export function leastOf(p, q) {
+  let least = Infinity;
+  for (let k = 0; k < p.length; k++) { const v = p[k] + q[k]; if (v < least) least = v; }
+  return least;
+}
 
 // 人が動ける範囲か
 export function canReach(a, b) {
@@ -32,19 +36,26 @@ export class Track {
     this.pts = pts;
     this.n = n;
     this.links = new Float64Array(n + 1); // links[i]：先頭から i 個の間の、つながりの点数
-    this.bad = [0, 1, 2].map(() => new Float64Array(n + 1));
+    // who[i * K + k]：先頭から i 個の、K 通りの「だれか」（link.js の judge）の k 番目だとしたときの食い違い
+    const K = pts[0].who.length, who = new Float64Array((n + 1) * K);
+    this.who = who;
     for (let i = 0; i < n; i++) {
       const d = pts[i], a = i > 0 ? pts[i - 1] : null, z = i > 1 ? pts[i - 2] : null;
       if (a && (d.prev !== a || d.prev2 !== z)) { d.prev = a; d.prev2 = z; d.linkCost = s.link(z, a, d); } // 前と同じ並びなら使い回す
       this.links[i + 1] = this.links[i] + (a ? d.linkCost : 0);
-      for (let k = 0; k < 3; k++) this.bad[k][i + 1] = this.bad[k][i] + d.bad[k];
+      for (let k = 0, m = i * K; k < K; k++, m++) who[m + K] = who[m] + d.who[k];
     }
     this.start = s.start(pts[0]);
     this.end = s.end(pts[n - 1]);
     this.body = this.start + this.links[n] + this.end;
-    this.team = TEAM * min3(this.bad[0][n], this.bad[1][n], this.bad[2][n]);
+    this.all = who.subarray(n * K);
+    this.odd = Math.min(...this.all); // だれだとしても残る食い違い
     if (s.look) s.look.sum(this);
   }
+
+  // 先頭から i 個の食い違い／i 個目から後ろの食い違い
+  whoBefore(i) { const K = this.all.length; return this.who.subarray(i * K, (i + 1) * K); }
+  whoAfter(i) { const part = this.whoBefore(i); return this.all.map((v, k) => v - part[k]); }
 
   // 先頭から i 個の中だけの点数／i 個目から後ろの中だけの点数（継ぎ目の前後にかかる分は除く）
   before(i) { return i > 0 ? this.start + this.links[i] : 0; }
@@ -69,15 +80,16 @@ function bridge(H, x, M, m0, m1, x2, into, back, limit, s) {
 }
 
 const cuts = []; // 入れ替えの切れ目（作り直しを減らすため、使い回す）
+let moved = new Float64Array(0); // moved[i * K + k]：i 番目の切れ目より前の、B の食い違い − A の食い違い
 
 // A と B の、f0〜f1 コマ目のどこかで「ここから先」か「この間だけ」を入れ替える手のうち、いちばん得なもの（得がなければ null）
 export function bestSwap(A, B, s, f0, f1) {
   const a = A.pts, b = B.pts, { n: na } = A, { n: nb } = B, gap = Math.ceil(MAX_LOST_SEC * s.fps);
   const from = Math.max(1, f0, Math.max(a[0].fi, b[0].fi) - gap);
   const to = Math.min(f1, Math.min(a[na - 1].fi, b[nb - 1].fi) + gap + 1);
-  const body = A.body + B.body, team = A.team + B.team, look = s.look, slack = look ? LOOK_MAX : 0;
-  const [a0, a1, a2] = A.bad, [b0, b1, b2] = B.bad;
-  const ta0 = a0[na], ta1 = a1[na], ta2 = a2[na], tb0 = b0[nb], tb1 = b1[nb], tb2 = b2[nb];
+  const body = A.body + B.body, odd = A.odd + B.odd, look = s.look, slack = look ? LOOK_MAX : 0;
+  const wa = A.who, wb = B.who, ta = A.all, tb = B.all, K = ta.length, most = to - from + 2;
+  if (moved.length < most * K) moved = new Float64Array(most * K);
 
   // 切れ目：A の x 個目・B の y 個目より前と後ろに分ける。入れ替えても人が動ける範囲のものだけ
   let count = 0;
@@ -90,6 +102,8 @@ export function bestSwap(A, B, s, f0, f1) {
     if (x > 0 && y < nb && !canReach(a[x - 1], b[y])) continue;
     if (y > 0 && x < na && !canReach(b[y - 1], a[x])) continue;
     const c = (cuts[count] ||= { f: 0, x: 0, y: 0, a: 0, b: 0, most: 0, rest: 0, looked: false });
+    c.i = count * K;
+    for (let k = 0; k < K; k++) moved[c.i + k] = wb[y * K + k] - wa[x * K + k];
     count++;
     c.f = f; c.x = x; c.y = y;
     // a：A の前半の次に B が来る点数、b：その逆
@@ -109,6 +123,17 @@ export function bestSwap(A, B, s, f0, f1) {
     return c.most - c.rest;
   };
 
+  // 切れ目 u から w まで（w がなければ、u から先ぜんぶ）を入れ替えたときの、色や背番号の食い違いの得
+  const whoGain = (u, w) => {
+    let p = Infinity, q = Infinity;
+    for (let k = 0; k < K; k++) {
+      const d = w ? moved[w.i + k] - moved[u.i + k] : tb[k] - ta[k] - moved[u.i + k], a1 = ta[k] + d, b1 = tb[k] - d;
+      if (a1 < p) p = a1;
+      if (b1 < q) q = b1;
+    }
+    return odd - p - q;
+  };
+
   const reach = SWAP_SEC * s.fps;
   let gain = 0.01, best = null;
   // 切れ目 u から w まで（w がなければ、u から先ぜんぶ）を入れ替える手。g は見た目を除いた得
@@ -121,22 +146,18 @@ export function bestSwap(A, B, s, f0, f1) {
   doors.forEach((u, i) => {
     for (const w of doors.slice(i + 1)) {
       if (w.f - u.f <= reach || w.x - u.x < 2 || w.y - u.y < 2) continue;
-      const d0 = b0[w.y] - b0[u.y] - a0[w.x] + a0[u.x], d1 = b1[w.y] - b1[u.y] - a1[w.x] + a1[u.x], d2 = b2[w.y] - b2[u.y] - a2[w.x] + a2[u.x];
-      const g = team - TEAM * (min3(ta0 + d0, ta1 + d1, ta2 + d2) + min3(tb0 - d0, tb1 - d1, tb2 - d2));
-      consider(g + moveGain(u) + moveGain(w), u, w, 2 * slack); // 切れ目が2つなので、動きの損も2つ分まで
+      consider(whoGain(u, w) + moveGain(u) + moveGain(w), u, w, 2 * slack); // 切れ目が2つなので、動きの損も2つ分まで
     }
   });
   for (let i = 0; i < count; i++) {
     const u = cuts[i], { x, y } = u;
-    const d0 = b0[y] - a0[x], d1 = b1[y] - a1[x], d2 = b2[y] - a2[x];
     // ここから先を入れ替える
-    const g = team - TEAM * (min3(tb0 - d0, tb1 - d1, tb2 - d2) + min3(ta0 + d0, ta1 + d1, ta2 + d2));
+    const g = whoGain(u, null);
     if (g + u.most + slack > gain) consider(g + moveGain(u), u, null);
     // w までの間だけ入れ替える
     for (let j = i + 1; j < count && cuts[j].f - u.f <= reach; j++) {
       const w = cuts[j], x2 = w.x, y2 = w.y, ma = x2 - x, mb = y2 - y;
-      const m0 = b0[y2] - a0[x2] - d0, m1 = b1[y2] - a1[x2] - d1, m2 = b2[y2] - a2[x2] - d2;
-      const g2 = team - TEAM * (min3(ta0 + m0, ta1 + m1, ta2 + m2) + min3(tb0 - m0, tb1 - m1, tb2 - m2));
+      const g2 = whoGain(u, w);
       if (ma > 1 && mb > 1) { // 間が2つ以上あれば、両端の切れ目の得を足すだけでよい
         if (g2 + u.most + w.most + slack > gain) consider(g2 + moveGain(u) + moveGain(w), u, w);
       } else {
