@@ -339,6 +339,7 @@ main.show-analysis #overlay { pointer-events: auto; cursor: pointer; }
 .track-marker.team-b circle { fill: var(--team-b); }
 .track-marker.team-none circle { fill: #e9e9e9; stroke: #555; }
 .track-marker.team-none text { fill: #333; }
+.track-marker.held { opacity: 0.5; } /* 長く隠れている間の、前後から推し量った位置 */
 .track-marker.selected circle { stroke: #ffd400; stroke-width: 0.16; }
 .track-marker text { fill: #fff; font-weight: 700; text-anchor: middle; pointer-events: none; }
 

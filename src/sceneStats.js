@@ -21,14 +21,15 @@ export function initialScene(now, duration, len) {
   return normalizeScene(end - len, end, duration);
 }
 
-// 場面の間の、解析した各時刻の位置を、選手（チェーン）ごとに集める。赤（a）と青（b）だけ
+// 場面の間の、解析した各時刻の位置を、選手（チェーン）ごとに集める。赤（a）と青（b）だけ。
+// 長く隠れていて、位置を推し量っただけの時刻（held）は入れない
 export function collectTracks(positionsAt, t0, t1, fps) {
   const byChain = new Map();
   const k0 = Math.max(0, Math.ceil(t0 * fps - 1e-9)), k1 = Math.floor(t1 * fps + 1e-9);
   for (let k = k0; k <= k1; k++) {
     const t = k / fps;
     for (const p of positionsAt(t)) {
-      if (p.team !== 'a' && p.team !== 'b') continue;
+      if ((p.team !== 'a' && p.team !== 'b') || p.held) continue;
       let tr = byChain.get(p.chain);
       if (!tr) { tr = { chain: p.chain, team: p.team, label: p.label, samples: [] }; byChain.set(p.chain, tr); }
       tr.samples.push({ t, x: p.x, y: p.y });

@@ -678,3 +678,51 @@ test('a kept box beside other players stays on screen', () => {
   const tr = buildTracks({ fps: 3, frames }, calibration, teams, {});
   assert.equal(tr.boxesAt(1 + 0.14).length, 2);
 });
+
+// ---------- 3対3・4対4：1チームが何人か ----------
+// 赤と青が n 人ずつ、少しずつ動きながらずっと見えている試合。more：そこに加える人
+const game = (n, more = [], frames = 60) => scene([
+  ...Array.from({ length: n }, (_, i) => (f) => ({ x: 1.5 + i * 2.5, y: 4 + Math.sin(f / 5 + i) })),
+  ...Array.from({ length: n }, (_, i) => (f) => ({ x: 1.5 + i * 2.5, y: 9 + Math.sin(f / 5 + i), c: BLUE })),
+  ...more,
+], frames);
+const reds = (tr, t) => tr.positionsAt(t).filter((p) => p.team === 'a').map((p) => p.label).sort().join('');
+const between = (from, to, at) => (f) => (f >= from && f <= to ? at : null);
+
+test('in a three-on-three game, a fourth player who appears for a moment is not shown', () => {
+  const { result, keys } = game(3, [between(20, 23, { x: 12.5, y: 6.5 })]);
+  const tr = buildTracks(result, calibration, teams, {});
+  for (let t = 6; t < 9; t += 0.1) assert.equal(reds(tr, t), '123', String(t));
+  assert.equal(tr.boxesAt(7).some(({ chain }) => chain === tr.keyToChain.get(keys[6][1])), false);
+});
+
+test('a substitute who stays in a three-on-three game is shown', () => {
+  // 赤3人のうち1人が、交代の人と少し重なって出ていく
+  const { result } = scene([
+    (f) => ({ x: 2, y: 4 + Math.sin(f / 5) }), (f) => ({ x: 5, y: 4 + Math.sin(f / 5) }), (f) => (f < 32 ? { x: 8, y: 4 + Math.sin(f / 5) } : null),
+    (f) => (f > 28 ? { x: 13, y: 11 + Math.sin(f / 5) } : null), () => ({ x: 5, y: 9, c: BLUE }),
+  ], 60);
+  assert.equal(reds(buildTracks(result, calibration, teams, {}), 15).length, 3);
+});
+
+test('a fourth player given a number by hand is shown, however short', () => {
+  const { result, keys } = game(3, [between(20, 23, { x: 12.5, y: 6.5 })]);
+  const tr = buildTracks(result, calibration, teams, Object.fromEntries(keys[6].map((k) => [k, { team: 'a', label: 4 }])));
+  assert.equal(reds(tr, 7), '1234');
+});
+
+test('in a five-on-five game, nobody is left out for being seen only briefly', () => {
+  // 赤の服に見える人がもう1人ずっといて、6人に見える間も、短くしか見えなかった本当の選手を消さない
+  const { result } = game(5, [(f) => ({ x: 14, y: 6.5 + Math.sin(f / 5) }), between(20, 23, { x: 14, y: 12 })]);
+  assert.equal(reds(buildTracks(result, calibration, teams, {}), 7).length, 7);
+});
+
+test('a player hidden for two seconds stays on the board, marked as unseen, when the team has room', () => {
+  const hidden = (n) => {
+    const { result } = game(n);
+    for (let f = 20; f < 26; f++) result.frames[f].dets.splice(0, 1);
+    return buildTracks(result, calibration, teams, {}).positionsAt(23 / 3).filter((p) => p.team === 'a').map((p) => !!p.held);
+  };
+  assert.deepEqual(hidden(3).sort(), [false, false, true]);
+  assert.deepEqual(hidden(5).sort(), [false, false, false, false]); // 5対5では、これまでどおり1秒まで
+});

@@ -106,3 +106,8 @@ test('initialScene at the start of the video', () => {
   assert.deepEqual(initialScene(12, 20, 5), { t0: 7, t1: 12 });
   assert.deepEqual(initialScene(0, 3, 5), { t0: 0, t1: 3 });
 });
+
+test('where a player was only guessed to be (hidden for long) is not counted as seen', () => {
+  const chain = {}, at = (t) => [{ chain, team: 'a', label: 1, x: t, y: 5, held: t > 0.5 && t < 1.5 }];
+  assert.deepEqual(collectTracks(at, 0, 2, 1)[0].samples.map((s) => s.t), [0, 2]);
+});

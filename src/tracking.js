@@ -15,6 +15,9 @@ const UNSURE = 0.5; // チームのはっきり度がこれより小さい人は
 const BOARD_MARGIN = 0.4; // 作戦盤に出すのは、コートの線からこの距離（m）の内側にいるとき
 const insideCourt = (x, y, m = BOARD_MARGIN) => x >= -m && x <= 15 + m && y >= -m && y <= 14 + m;
 const HOLD_GAP_SEC = 1.0; // 見失っている間も作戦盤にマーカーを残すのは、この時間までの途切れ
+const HOLD_LONG_SEC = 2.4; // 1チームが5人より少ない試合では、この時間まで残す（人数が分かっているので、残した印が余分な1人になりにくい）
+const ENOUGH = 0.1; // 選手が見えていた時間のこの割合より長く、n人が同時に見えていれば、1チームはn人以上とみる
+const EXTRA = { sec: 20, part: 0.2, over: 0.5 }; // その人数を超えている間が over より長く、いた時間が sec 秒と動画の part より短い人は、見間違いとみる
 const ENTERED = 0.1; // 見えていた間のこの割合より長くコートの中にいた人だけを、選手とみて番号を付ける（外で待っていて、線を少し踏んだだけの人には付けない）
 const MIN_SHOW_SEC = 0.6; // これより短くしか見つからなかった人は、見間違いとして出さない
 // コートの端（線から edge m 以内）か外で、見えていた時間（合わせて sec 秒以上）のうち share より長く、within m の中から動かない人は、見物の人や係とみる
@@ -65,6 +68,39 @@ function limitTeams(chains, frames) {
       for (const p of pts) { count[from][p.fi]--; count[to][p.fi]++; }
     }
   }
+}
+
+// 1チームが何人か（赤と青の多いほう）。5人なら、5人以上。
+// 3人なら、3人以下（ほとんど映っていないだけのこともあるので、2人以下とは決めつけない）
+function teamSizeOf(players, frames) {
+  const most = new Array(frames).fill(0);
+  for (const team of ['a', 'b']) {
+    const seen = new Array(frames).fill(0);
+    for (const c of players) if (c.team === team) for (const p of c.pts) if (insideCourt(p.x, p.y)) most[p.fi] = Math.max(most[p.fi], ++seen[p.fi]);
+  }
+  const busy = most.filter((n) => n > 0).length;
+  let size = TEAM_SIZE;
+  while (size > 3 && most.filter((n) => n >= size).length < ENOUGH * busy) size--;
+  return size;
+}
+
+// 3対3・4対4で、人数を超えている間だけ短く見つかった人（隠れた人の半身や、重なった2人をまとめた枠を、もう1人とみたもの）。
+// 短い人から順に外し、そのつど数え直す。色を登録した人と、手で直した人は外さない
+function findExtras(players, size, frames, fps) {
+  const extras = new Set(), longest = Math.min(EXTRA.sec, (EXTRA.part * frames) / fps);
+  if (size >= TEAM_SIZE) return extras;
+  for (const team of ['a', 'b']) {
+    const mates = players.filter((c) => c.team === team), count = new Array(frames).fill(0);
+    const add = (c, n) => { for (let f = c.pts[0].fi; f <= c.pts[c.pts.length - 1].fi; f++) count[f] += n; }; // 隠れて見えない間も、いるとみる
+    for (const c of mates) add(c, 1);
+    for (const c of [...mates].sort((p, q) => p.pts.length - q.pts.length)) {
+      if (c.edited || c.told || c.end - c.start >= longest) continue;
+      if (c.pts.filter((p) => count[p.fi] > size).length <= EXTRA.over * c.pts.length) continue;
+      extras.add(c);
+      add(c, -1);
+    }
+  }
+  return extras;
 }
 
 // 保存したときに、この人の枠にいちばん多く付いていた番号（同じチームのものだけ。なければ null）
@@ -156,8 +192,9 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
     // 1回しか見つからなかったもの（見間違いが多い）は捨てる。ただし手動で直したものは残す
     if (!pts.length || (pts.length < 2 && !pts[0].hasEdit)) continue;
     const manualTeam = byHand(pts, 'team'), label = byHand(pts, 'label');
-    const ignored = label == null && !pts.some((p) => told.has(p.key)) && isStill(pts, result);
+    const registered = pts.some((p) => told.has(p.key)), ignored = label == null && !registered && isStill(pts, result);
     chains.push({
+      told: registered,
       team: manualTeam ?? (ignored ? 'ref' : team),
       manualTeam: manualTeam != null,
       clear,
@@ -178,8 +215,10 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
     c.edited = c.pts.some((p) => p.hasEdit);
     c.entered = c.pts.filter((p) => insideCourt(p.x, p.y)).length >= ENTERED * c.pts.length;
   }
-  // とても短くしか見つからなかった人は見間違いとして出さない
-  const visible = (c) => c.edited || c.pts.length >= minPts;
+  // とても短くしか見つからなかった人と、1チームの人数を超えている余分な人は、見間違いとして出さない
+  const longEnough = (c) => c.edited || c.pts.length >= minPts, players = chains.filter(longEnough);
+  const size = teamSizeOf(players, result.frames.length), extras = findExtras(players, size, result.frames.length, fps);
+  const visible = (c) => longEnough(c) && !extras.has(c);
 
   // ---------- 2. 番号を付ける（同じ時間に重ならない範囲で、小さい番号から使い回す）----------
   for (const team of ['a', 'b', 'none']) {
@@ -223,21 +262,21 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
   for (const c of chains) for (const p of c.pts) keyToChain.set(p.key, c);
 
   // チェーン c の時刻 t の位置（前後の点からなめらかに）
-  // held：その時刻には見つかっておらず、前後の位置から推し量っている
+  // held：長く見つかっていない途中で、前後の位置から推し量っている
   function posAt(c, t) {
     const pts = c.pts;
     let i = 0;
     while (i < pts.length - 1 && pts[i + 1].t <= t) i++;
     const a = pts[i], b = pts[i + 1];
     const near = Math.abs(a.t - t) <= dt * 0.6 || (b && Math.abs(b.t - t) <= dt * 0.6);
-    const held = !near && (!b || b.t - a.t > HOLD_GAP_SEC);
+    const held = !near && (!b || b.t - a.t > HOLD_GAP_SEC), gone = held && (!b || size >= TEAM_SIZE || b.t - a.t > HOLD_LONG_SEC);
     let x = c.sx[i], y = c.sy[i];
     if (i < pts.length - 1 && t > pts[i].t) {
       const r = (t - pts[i].t) / (pts[i + 1].t - pts[i].t);
       x += (c.sx[i + 1] - x) * r;
       y += (c.sy[i + 1] - y) * r;
     }
-    return { x, y, held, near };
+    return { x, y, held, gone, near };
   }
   // 作戦盤に出すか：コートの中にいる間だけ（作戦盤で動かせる範囲 ±0.5m より少し広く見る）
   const onBoard = (c, p) => insideCourt(p.x, p.y, c.edited ? 0.6 : BOARD_MARGIN);
@@ -298,10 +337,10 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
       for (const c of chains) {
         if (!visible(c)) continue;
         if (t < c.start - dt * 0.6 || t > c.end + dt * 0.6) continue;
-        const { x, y, held, near } = posAt(c, t);
-        if (held) continue; // 長く見失っている間は出さない（重なって隠れた人の、古い位置のマーカーが残らないように）
+        const { x, y, held, gone, near } = posAt(c, t);
+        if (gone) continue; // 長く見失っている間は出さない（重なって隠れた人の、古い位置のマーカーが残らないように）
         if (!onBoard(c, { x, y })) continue; // コートの外にいる間は作戦盤に出さない
-        out.push({ chain: c, team: c.team, label: c.label, x, y, near });
+        out.push({ chain: c, team: c.team, label: c.label, x, y, near, held });
       }
       // 同じチームのマーカーがほぼ同じ場所に2つあるときは、長く追えている方だけ出す
       out.sort((p, q) => q.chain.pts.length - p.chain.pts.length);
@@ -312,8 +351,8 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
           && Math.hypot(p.x - q.x, p.y - q.y) < 0.6);
         if (!dup) kept.push(p);
       }
-      // 隠れて見えていない人の印は、5人の中に収まるときだけ出す（見つけ直した人の印と二重にならないように）
-      const roomFor = (cls) => TEAM_SIZE - kept.filter((p) => p.team === cls && p.near).length;
+      // 隠れて見えていない人の印は、1チームの人数の中に収まるときだけ出す（見つけ直した人の印と二重にならないように）
+      const roomFor = (cls) => size - kept.filter((p) => p.team === cls && p.near).length;
       const room = { a: roomFor('a'), b: roomFor('b') };
       return kept.filter((p) => p.near || room[p.team] == null || room[p.team]-- > 0);
     },

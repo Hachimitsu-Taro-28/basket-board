@@ -347,7 +347,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       // 無効（審判・観客など）とチーム不明の人は作戦盤に出さない（動画の枠をタップすれば割り振れる）
       if (p.team === 'ref' || p.team === 'none') continue;
       const g = el('g', {
-        class: `track-marker team-${p.team}${isStrong(p.chain) ? ' selected' : ''}`,
+        class: `track-marker team-${p.team}${isStrong(p.chain) ? ' selected' : ''}${p.held ? ' held' : ''}`,
         transform: `translate(${p.x} ${p.y})`,
       });
       g.chain = p.chain;
