@@ -1,7 +1,7 @@
 // シュートを見つける計算のテスト
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findShots } from '../src/shots.js';
+import { findShots } from '../src/shotFinder.js';
 import { BACK, SIDE } from './camera.js';
 
 const close = (a, b, d, note) => assert.ok(Math.abs(a - b) <= d, `${note || ''} ${a} ≠ ${b}`);

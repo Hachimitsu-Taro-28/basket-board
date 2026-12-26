@@ -5,7 +5,8 @@ import { analyzeVideo } from './analysis.js';
 import { buildTracks } from './tracking.js';
 import { buildPossession } from './possession.js';
 import { withCredits } from './credits.js';
-import { POINTS, doubtScorers, findShots, mergeShots } from './shots.js';
+import { findShots } from './shotFinder.js';
+import { POINTS, doubtScorers, mergeShots } from './shots.js';
 import { labToRgb } from './colors.js';
 import { fmtDuration } from './saveFile.js';
 
