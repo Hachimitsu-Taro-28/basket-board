@@ -7,6 +7,7 @@ import { setupAnalysis } from './analysisView.js';
 import { setupSaveLoad } from './saveLoad.js';
 import { setupSceneView } from './sceneView.js';
 import { setupShotView } from './shotView.js';
+import { setupSummary } from './summaryView.js';
 import { setupScreens, setupMenu } from './screens.js';
 
 const $ = (id) => document.getElementById(id);
@@ -112,6 +113,12 @@ const shotView = setupShotView({
   showVideo: () => screens.showVideo(),
   stopLoop: () => sceneView.stopLoop(),
   followAttack: (t0, t1) => sceneView.followAttack(t0, t1),
+});
+
+// ---------- 試合のまとめ ----------
+setupSummary({
+  analysis,
+  ui: { open: $('summary-open'), dialog: $('summary'), sheet: $('summary-sheet'), share: $('summary-share'), print: $('summary-print'), close: $('summary-close') },
 });
 
 // ---------- 場面の分析 ----------

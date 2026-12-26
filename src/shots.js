@@ -95,6 +95,8 @@ function withPlayer({ id, t, hit, by, zone, made, sure, hand, foul, reb, ast }, 
 
 // 「？」の付くシュートか（入ったか分からない、または打った人が怪しい）
 export const isUnsure = (shot) => shot.made == null || !shot.sure;
+// 残りの「？」：リバウンド・アシスト・スティールか、ボールを失った場面があやしいか
+export const isRestUnsure = (play) => (!!play.credit && !play.credit.sure) || (!!play.lost && !play.sure);
 
 // 一覧の1本 shot を change のとおりに直した、新しい記録の並び
 export function changeShot(saved, shot, change) {

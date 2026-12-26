@@ -1,6 +1,7 @@
 // 段階⑤：「保存」「開く」ボタンと、作業中の自動の一時保存
 import { buildSave, parseSave, videoMatches, videoKey, saveFileName, fmtDuration } from './saveFile.js';
 import { getAutosave, putAutosave } from './autosave.js';
+import { giveFile } from './giveFile.js';
 
 const AUTOSAVE_DELAY = 3000; // 最後に変更してから、この時間（ミリ秒）たったら自動保存する
 
@@ -58,31 +59,11 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
   );
 
   // ---------- 保存 ----------
-  saveBtn.addEventListener('click', async () => {
+  saveBtn.addEventListener('click', () => {
     if (!video || analysis.busy) return;
     const file = new File([JSON.stringify(current())], saveFileName(video.name || '動画', new Date()), { type: 'application/json' });
-    // iPadなど指で操作する端末では共有メニュー（「"ファイル"に保存」やAirDrop）を出す
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file] });
-        return;
-      } catch (e) {
-        if (e && e.name === 'AbortError') return; // 共有メニューを閉じただけ
-      }
-    }
-    download(file);
+    giveFile(file);
   });
-
-  function download(file) {
-    const url = URL.createObjectURL(file);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = file.name;
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  }
 
   // ---------- 開く ----------
   openInput.addEventListener('change', async () => {

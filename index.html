@@ -225,6 +225,7 @@
           <button data-v="none">なし</button>
         </div>
         <span id="scene-range"></span>
+        <button id="summary-open" class="btn">まとめ</button>
         <div class="menu-wrap">
           <button id="scene-list-open" class="btn"></button>
           <div id="scene-list" class="menu" hidden></div>
@@ -255,6 +256,17 @@
       </div>
     </section>
   </main>
+
+  <!-- 試合のまとめ（印刷する1枚） -->
+  <dialog id="summary" aria-label="試合のまとめ">
+    <div class="summary-bar">
+      <span>名前・日付・相手・気づいたことは、印刷してから書き込めます。</span>
+      <button id="summary-share" class="btn">画像を共有</button>
+      <button id="summary-print" class="btn">印刷</button>
+      <button id="summary-close" class="btn">閉じる</button>
+    </div>
+    <div id="summary-sheet"></div>
+  </dialog>
 
   <!-- 選手をタップしたときに出る修正メニュー -->
   <div id="fix-menu" hidden>

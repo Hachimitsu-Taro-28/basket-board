@@ -7,7 +7,7 @@ import { fmtDuration } from './saveFile.js';
 import { labelSpots } from './shotLabels.js';
 import { attackStats, countedAttack, endShot } from './attacks.js';
 import { addLoss, changeLoss } from './losses.js';
-import { POINTS, addShot, changeShot, choicesAt, countedIn, isUnsure, nearest, shotStats } from './shots.js';
+import { POINTS, addShot, changeShot, choicesAt, countedIn, isRestUnsure, isUnsure, nearest, shotStats } from './shots.js';
 import { attackTitle, createAttackView } from './attackView.js';
 import { columnTitle, statColumns } from './statColumns.js';
 import { TEAM_NAME, createStatsTable, playerName } from './statsTable.js';
@@ -208,7 +208,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
   function toCheck() {
     const mine = focused();
     if (each() || st.cell?.key) return { shots: [], rest: [], now: mine };
-    const all = mine.filter((s) => !s.lost), shots = all.filter(isUnsure), rest = mine.filter((s) => creditUnsure(s) || (s.lost && !s.sure));
+    const all = mine.filter((s) => !s.lost), shots = all.filter(isUnsure), rest = mine.filter(isRestUnsure);
     return { shots, rest, now: [shots, rest, all].find((q) => q.length) ?? [] };
   }
 
