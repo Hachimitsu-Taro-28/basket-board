@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import { attackSide } from '../src/attack.js';
 
 // people：[チーム, x, y か (秒) => [x, y]] の並び。1秒に3枚・sec 秒
-function side(people, { sec = 4, hidden = [] } = {}) {
+function side(people, { sec = 4, hidden = [], unnumbered = [] } = {}) {
   const fps = 3, frames = Array.from({ length: sec * fps + 1 }, (_, i) => ({ t: i / fps }));
   const chains = people.map(([team, x, y], k) => {
     const at = frames.map((f) => (typeof x === 'function' ? x(f.t) : [x, y]));
-    return { name: k, team, pts: frames.map((_, i) => ({ key: `${i}:${k}` })), sx: at.map((p) => p[0]), sy: at.map((p) => p[1]) };
+    return { name: k, team, label: unnumbered.includes(k) ? null : k + 1, pts: frames.map((_, i) => ({ key: `${i}:${k}` })), sx: at.map((p) => p[0]), sy: at.map((p) => p[1]) };
   });
   const list = attackSide({ frames, fps }, { chains, visible: (c) => !hidden.includes(c.name) });
   assert.equal(list.length, frames.length);
@@ -43,6 +43,6 @@ test('someone cutting past the defender for a moment does not turn it around', (
 });
 
 test('people who are not counted as players are left out', () => {
-  const wrong = [['ref', 7.5, 3], ['b', 7.5, 12], [null, 5, 3]];
-  assert.ok(side([...five('a', 'b'), ...wrong], { hidden: [7] }).every((v) => v > 0.9));
+  const wrong = [['ref', 7.5, 3], ['b', 7.5, 12], [null, 5, 3], ['b', 3, 7.2]];
+  assert.ok(side([...five('a', 'b'), ...wrong], { hidden: [7], unnumbered: [9] }).every((v) => v > 0.9)); // 番号のない人は、コートの外の人など
 });

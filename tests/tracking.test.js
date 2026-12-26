@@ -485,6 +485,36 @@ test('a player who first throws the ball in from outside has a number', () => {
   assert.equal(tr.keyToChain.get(keys[1][0]).label, 2);
 });
 
+// ---------- 動かない人（見物の人・係・棒の見間違いなど） ----------
+// ほとんど動かない人・走り回る人
+const still = (x, y, c = RED) => (f) => ({ x: x + (f % 3) * 0.1, y, c });
+const runner = (y, c = RED) => (f) => ({ x: 7 + 4 * Math.sin(f / 5), y, c });
+function teamsOf(people, n, t = teams, edits = () => ({})) {
+  const { result, keys } = scene(people, n);
+  const tr = buildTracks(result, calibration, t, edits(keys));
+  return keys.map((k) => marks(tr, k).join());
+}
+
+test('someone who hardly moves at the edge of the court is not a player', () => {
+  assert.deepEqual(teamsOf([runner(5), still(1, 12.7), still(16, 4)], 75), ['a1', 'refnull', 'refnull']);
+  assert.deepEqual(teamsOf([runner(5), still(1, 12.7)], 45), ['a2', 'a1']); // 15秒では、まだ決めない
+});
+
+test('someone who stands still in the middle of the court is a player', () => {
+  assert.deepEqual(teamsOf([runner(9), still(6, 6)], 75), ['a2', 'a1']); // フリースローの練習など
+});
+
+test('someone at the edge who moves some of the time is a player', () => {
+  assert.deepEqual(teamsOf([runner(5), (f) => ({ x: f < 45 ? 1 : 1 + (f - 45) * 0.3, y: 9 })], 75), ['a2', 'a1']);
+});
+
+test('a still person whose team was told by hand stays a player', () => {
+  const people = [runner(5), still(1, 12.7)];
+  assert.deepEqual(teamsOf(people, 75, { ...teams, a: [{ c: RED, at: '3:1' }] }), ['a2', 'a1']); // 色を登録した本人
+  assert.deepEqual(teamsOf(people, 75, teams, (keys) => Object.fromEntries(keys[1].map((k) => [k, { team: 'b' }]))), ['a1', 'b1']);
+  assert.deepEqual(teamsOf(people, 75, teams, (keys) => Object.fromEntries(keys[1].map((k) => [k, { label: 4 }]))), ['a1', 'a4']);
+});
+
 // ---------- 長い動画でも、同じ人に同じ番号 ----------
 // 手前に立って、path の人の服をかくす青い人（hiding：かくしているコマか。ほかのときは離れて立つ）
 const inFront = (path, hiding) => (f) => { const p = path(f); return p && hiding(f) ? { x: p.x + 0.05, y: p.y + 0.25, c: BLUE, c2: BLUE } : { x: 13, y: 12, c: BLUE, c2: BLUE }; };

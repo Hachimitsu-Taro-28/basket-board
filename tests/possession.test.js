@@ -18,7 +18,7 @@ function make(n, script, balls = {}, listed = null, fps = FPS) {
       pts.push({ key, t: i / fps, x: k, y: 5 });
       if (s.edit && i in s.edit) edits[key] = { ball: s.edit[i] };
     }
-    return { team: s.team ?? 'a', label, pts, sx: pts.map((p) => p.x), sy: pts.map((p) => p.y), start: pts[0].t, end: pts[pts.length - 1].t };
+    return { team: s.team ?? 'a', label: s.unnumbered ? null : label, pts, sx: pts.map((p) => p.x), sy: pts.map((p) => p.y), start: pts[0].t, end: pts[pts.length - 1].t };
   });
   const shots = listed && listed.map(({ who, at, hit }) => {
     const chain = chains.find((c) => c.label === who) ?? null;
@@ -45,6 +45,12 @@ test('one weak mistake in the middle does not steal the ball', () => {
 
 test('a quick touch seen clearly in one frame counts as two passes', () => {
   assert.deepEqual(passes(make(12, { A: { have: { 0: 0.9, 1: 0.9 } }, B: { have: { 4: 0.87 } }, C: { have: { 6: 0.9, 7: 0.9 } } })), ['A>B', 'B>C']);
+});
+
+test('someone without a number (waiting beside the court) does not hold the ball, unless told by hand', () => {
+  const waiting = { unnumbered: true, have: { 4: 0.9, 5: 0.9 } }, A = { have: { 1: 0.8, 2: 0.9 } };
+  assert.deepEqual(runs(make(12, { A, W: waiting })).map((r) => r[0]), ['A']);
+  assert.deepEqual(runs(make(12, { A, W: { ...waiting, edit: { 4: true } } })).map((r) => r[0]), ['A', null]);
 });
 
 test('after more than 2.5 seconds without a hint it is unknown, and no pass is counted', () => {

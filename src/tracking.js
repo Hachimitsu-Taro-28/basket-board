@@ -18,12 +18,22 @@ const COME_BACK = 3; // これより速く（m/秒）動かないと来られな
 const GONE_SEC = 30; // 何秒もいなかった番号は、だんだん選びにくくする
 const ENTERED = 0.1; // 見えていた間のこの割合より長くコートの中にいた人だけを、選手とみて番号を付ける（外で待っていて、線を少し踏んだだけの人には付けない）
 const MIN_SHOW_SEC = 0.6; // これより短くしか見つからなかった人は、見間違いとして出さない
+// コートの端（線から edge m 以内）か外で、見えていた時間（合わせて sec 秒以上）のうち share より長く、within m の中から動かない人は、見物の人や係とみる
+// （6分の試合では、選手が同じ所にいたのは長くても14秒。見物の人は、ほとんどの時間がこの中だった）
+const STILL = { sec: 20, within: 0.5, share: 0.7, edge: 1.5 };
 
 // 手直しした枠が3分の1以上あれば、その人への手直しとして従う
 // （前の版で短く途切れていた所だけを直した記録で、選手まるごとが変わらないように）
 function byHand(pts, name) {
   const given = pts.map((p) => p[name]).filter((v) => v != null);
   return given.length * 3 >= pts.length && given.length ? mostCommon(given) : null;
+}
+
+// 見物の人・係・棒の見間違いなどのように、コートの端か外で、ほとんど動かないか
+function isStill(pts, fps) {
+  if (pts.length < STILL.sec * fps) return false;
+  const middle = (k) => pts.map((p) => p[k]).sort((a, b) => a - b)[pts.length >> 1], x = middle('x'), y = middle('y');
+  return !insideCourt(x, y, -STILL.edge) && pts.filter((p) => Math.hypot(p.x - x, p.y - y) <= STILL.within).length >= STILL.share * pts.length;
 }
 
 // 6人以上いるチームからは、色で決めきれていない人だけを、迷いの大きい順に、まだ5人いない反対のチームへ移す
@@ -121,7 +131,7 @@ export function buildTracks(result, calibration, teams, edits, saved) {
 
   // ---------- 1. 同じ人どうしのつながりに、手直しを重ねる ----------
   const { tracks, swapPoint } = linkPlayers(result, calibration, teams);
-  const chains = [];
+  const chains = [], told = new Set([...(teams.a || []), ...(teams.b || [])].map(({ at }) => at)); // told：チームの色を登録した本人の枠
   for (const { pts: found, team, clear } of joinByHand(tracks, edits)) {
     const pts = [];
     for (const { fi, di, key, t, x, y, box } of found) {
@@ -132,8 +142,9 @@ export function buildTracks(result, calibration, teams, edits, saved) {
     // 1回しか見つからなかったもの（見間違いが多い）は捨てる。ただし手動で直したものは残す
     if (!pts.length || (pts.length < 2 && !pts[0].hasEdit)) continue;
     const manualTeam = byHand(pts, 'team'), label = byHand(pts, 'label');
+    const ignored = label == null && !pts.some((p) => told.has(p.key)) && isStill(pts, fps);
     chains.push({
-      team: manualTeam ?? team,
+      team: manualTeam ?? (ignored ? 'ref' : team),
       manualTeam: manualTeam != null,
       clear,
       label,

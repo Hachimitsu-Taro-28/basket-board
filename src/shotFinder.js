@@ -6,12 +6,12 @@
 import { attackSide } from './attack.js';
 import { buildPossession } from './possession.js';
 import { NET_HIDDEN, RIM, courtCamera } from './rimWatch.js';
-import { distToRim, longest, shortest, zoneAt } from './shots.js';
+import { distToRim, isPlayer, longest, shortest, zoneAt } from './shots.js';
 
 const RIM_W = 0.45; // リングの幅（m）
 const SAME_BALL = 0.25; // m。これより近い2つは同じボール
-// 動画のこの割合（と枚数）より多く、同じ所（m）に見えるものは、ボールではない（ゴールの板の模様や、建物の見間違いなど）
-const ALWAYS_THERE = 0.15, ALWAYS_MIN = 8, SAME_SPOT = 0.12;
+// 動画のこの割合（と枚数）より多く、同じ所（m）に見えるものは、ボールではない（ゴールの板の模様や、リングそのものの見間違いなど）
+const ALWAYS_THERE = 0.07, ALWAYS_MIN = 8, SAME_SPOT = 0.12;
 const CLEARER = 2; // そこで、いつもよりこの倍はっきり見えたら、本物のボールが通ったとみる
 
 // リングのそばのボール。場所は、リングの中心からの u（横）・v（下）で、リングの幅の何倍か
@@ -129,7 +129,7 @@ function seenPlayers({ frames, fps, moved, balls }, tracking) {
     out[fi].push({ key: chain.pts[at].key, chain, at, x, y, box, shot, have, hand: Math.max(0, ...inHand.map((b) => b.s)) });
   };
   for (const chain of tracking.chains) {
-    if ((chain.team !== 'a' && chain.team !== 'b') || chain.label == null || !tracking.visible(chain)) continue;
+    if (!isPlayer(chain, tracking)) continue;
     const seen = chain.pts.map(({ key }, at) => {
       const [fi, di] = key.split(':').map(Number);
       const d = frames[fi].dets[di], [mx, my] = moved[fi];

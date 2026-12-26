@@ -259,6 +259,10 @@ test('something that always looks like a ball hides only what is right on it', (
   assert.deepEqual(play({ sec: 20, people: FIVE, balls: [lamp, only] }).map((s) => s.who), ['A']);
 });
 
+test('something that looks like a ball only now and then, but always on the same spot, is no shot either', () => {
+  const bolt = (every) => (now) => (Math.round(now * 3) % every === 0 ? [HOOP.x - 0.1, HOOP.y, HOOP.z + 0.3, 0.35] : null);
+  assert.deepEqual(play({ sec: 40, people: FIVE, balls: [bolt(11)] }), []); // 11コマに1回（9%）
+});
 test('something that always looks like a ball is no shot when it now and then looks clearer', () => {
   const lamp = (t) => (Math.round(t * 3) % 2 ? [8.2, 1.6, 3.3, Math.round(t * 3) % 15 === 7 ? 0.55 : 0.32] : null);
   assert.deepEqual(play({ sec: 20, people: FIVE, balls: [lamp] }), []);

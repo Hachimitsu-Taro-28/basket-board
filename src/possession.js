@@ -2,6 +2,7 @@
 //
 // AIは、ボールが体で隠れると見失う。そこで「次の人が持っているのを見るまでは、前の人が持ち続けている」とみなす。
 // 1コマだけの見間違いで持ち主が入れ替わらないよう、動画全体を通していちばんつじつまの合う順番を選ぶ。
+import { isPlayer } from './shots.js';
 
 // 手がかりの強さ [AIの自信がこれ以上なら, 強さ]。持ち主の分かっている動画で、正しい人と別の人に出た回数を数えて決めた。
 // 自信が 0.2 に届かないものは、どちらにも同じくらい出るので使わない
@@ -62,7 +63,9 @@ function hintOf(d, balls, clear) {
 export function buildPossession(result, tracking, edits = {}, shots = null) {
   if (!result || !result.hoops) return null;
   const { frames, fps } = result;
-  const chains = tracking.chains.filter((c) => (c.team === 'a' || c.team === 'b') && tracking.visible(c));
+  // 番号のない人（コートの外で待っている人など）は、手で「持っている」と決めたときだけ
+  const chosen = (c) => (c.team === 'a' || c.team === 'b') && tracking.visible(c) && c.pts.some((p) => edits[p.key]?.ball);
+  const chains = tracking.chains.filter((c) => isPlayer(c, tracking) || chosen(c));
 
   // ---------- 1. 各時刻の、選手ごとの手がかり ----------
   const hints = frames.map(() => new Map()); // 選手（何人目か）→ { v: 強さ, shot: シュートの姿勢か, at: その時の位置 }

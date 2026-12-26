@@ -2,7 +2,7 @@
 //
 // 守る人は、ふつう、攻める人とリングの間に立つ。そこで、近くにいる相手どうしを1人ずつ組にして、リングから遠いほうを攻めとみる。
 // ボールが見えないときも分かる。ただし、攻守が替わってから2秒ほどは、まだ前の並びのままのことが多い。
-import { distToRim } from './shots.js';
+import { distToRim, isPlayer } from './shots.js';
 
 const PAIR = 7; // m。これより離れている2人は、組にしない
 const CLEAR = 1; // m。リングからの遠さの差がこれ以上なら、はっきりしている
@@ -13,7 +13,7 @@ const IN_PLAY = 13; // m。リングからこれより遠い人は数えない
 export function attackSide({ frames, fps }, tracking) {
   const people = frames.map(() => ({ a: [], b: [] }));
   for (const chain of tracking.chains) {
-    if ((chain.team !== 'a' && chain.team !== 'b') || !tracking.visible(chain)) continue;
+    if (!isPlayer(chain, tracking)) continue;
     chain.pts.forEach(({ key }, i) => {
       const p = { x: chain.sx[i], y: chain.sy[i] }, far = distToRim(p);
       if (far < IN_PLAY) people[Number(key.split(':')[0])][chain.team].push({ ...p, far });
