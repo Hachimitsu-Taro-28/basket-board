@@ -84,6 +84,52 @@ test('a chosen rebounder or passer stays with the shot, through later correction
   assert.deepEqual([s.reb, s.ast, s.zone], ['8:1', null, 'out']);
 });
 
+test('the team that took a missed shot is known once the rebound was chosen by hand', () => {
+  const tr = TWO(), found = [auto('s4', 1, '3:0')], [s] = mergeShots(found, [], tr);
+  const taker = (change, tracking = tr) => mergeShots(found, changeShot([], s, change), tracking)[0].taker;
+  assert.equal(s.taker, null);
+  assert.deepEqual([taker({ reb: '8:1' }), taker({ reb: 'a' }), taker({ reb: null })], ['b', 'a', null]);
+  assert.equal(taker({ reb: 'b', made: true }), null);
+  assert.equal(taker({ reb: '8:1' }, track(tr.chains, [tr.chains[1]])), null); // 選んだ人が、あとで選手でなくなった
+  assert.equal(taker({ reb: 'b', foul: true }), null); // ファウルなら、リバウンドはない
+});
+
+// ---------- 打つときのファウル ----------
+// 打った時刻と人（"a1"・"b3"・番号のない "a?"）の並び → ファウルされたシュートか
+function fouls(...shots) {
+  const who = ['a1', 'b3', 'a2', 'a?'], long = (name, k) => player(k, { team: name[0], label: name[1] === '?' ? null : Number(name[1]), n: 200 });
+  const found = shots.map(([t, name, more], i) => auto(`s${i}`, t, `${Math.round(t * FPS)}:${who.indexOf(name)}`, more));
+  return mergeShots(found, [], track(who.map(long))).map((s) => s.fouled);
+}
+const FT = { zone: 'ft' };
+
+test('a missed shot followed by a free throw of the same player was fouled', () => {
+  assert.deepEqual(fouls([1, 'a1'], [15, 'a1', FT], [20, 'a1', FT]), [true, false, false]);
+  assert.deepEqual(fouls([1, 'a1'], [31, 'a1', FT]), [true, false]);
+  assert.deepEqual(fouls([1, 'a1'], [31.3, 'a1', FT]), [false, false]); // 間があけば、別のファウル
+  assert.deepEqual(fouls([1, 'a1', { made: true }], [15, 'a1', FT]), [false, false]); // 入ったうえでの1本
+  assert.deepEqual(fouls([1, 'a1', { made: null }], [15, 'a1', FT]), [false, false]);
+});
+
+test('a miss is just a miss when someone else shoots the free throw, or shoots before it', () => {
+  assert.deepEqual(fouls([1, 'a1'], [15, 'a2', FT]), [false, false]);
+  assert.deepEqual(fouls([1, 'a1'], [15, 'b3', FT]), [false, false]);
+  assert.deepEqual(fouls([1, 'a1'], [3, 'a1'], [15, 'a1', FT]), [false, true, false]);
+  assert.deepEqual(fouls([1, 'a?'], [15, 'a?', FT]), [false, false]); // だれか分からない人どうし
+});
+
+test('whether a shot was fouled can be chosen by hand', () => {
+  const tr = track([player(0, { n: 100 })]), found = [auto('s4', 1, '3:0'), auto('s45', 15, '45:0', FT)];
+  const after = (saved) => mergeShots(found, saved, tr).map((s) => s.fouled);
+  const [first, throwing] = mergeShots(found, [], tr);
+  assert.deepEqual(after(changeShot([], first, { foul: false })), [false, false]);
+  let saved = changeShot([], throwing, { off: true });
+  assert.deepEqual(after(saved), [false]);
+  saved = changeShot(saved, first, { foul: true });
+  assert.deepEqual(after(JSON.parse(JSON.stringify(saved))), [true]); // 保存して開き直しても
+  assert.deepEqual(after(changeShot(saved, mergeShots(found, saved, tr)[0], { made: true })), [false]);
+});
+
 test('answering only one question leaves the other one open', () => {
   const tr = TWO(), found = [auto('s4', 1, '3:0', { made: null, sure: false })];
   const saved = changeShot([], mergeShots(found, [], tr)[0], { made: true });
@@ -195,6 +241,13 @@ test('rebounds, with those of the shooting team apart, and assists; also for pla
   assert.deepEqual([s.totals.a.reb, s.totals.a.ast, s.totals.b.reb, s.totals.b.ast], [[2, 1], 1, [2, 1], 0]);
 });
 
+test('a fouled shot is no try; the assist of its free throws still counts', () => {
+  const shot = (zone, credit) => ({ team: 'a', label: 1, zone, made: false, fouled: true, sure: true, credit });
+  const s = shotStats([shot('in', { kind: 'ast', team: 'a', label: 2, sure: true }), shot('out', null)]);
+  assert.deepEqual(s.rows.map((r) => [r.label, r.tries, r.in, r.out, r.ast]), [[2, 0, [0, 0], [0, 0], 1]]);
+  assert.deepEqual([s.totals.a.tries, s.totals.a.ast], [0, 1]);
+});
+
 // ボールを失った場面。who が失い、taker が取った（null は、だれか分からない）
 const loss = (who, taker) => ({ lost: true, team: who[0], label: who[1] ? Number(who[1]) : null, sure: false, credit: { kind: 'stl', team: taker && taker[0], label: taker && Number(taker[1]), sure: false } });
 
@@ -209,8 +262,9 @@ const by = (kind, who, sure = true) => ({ kind, team: who && who[0], label: who 
 const PLAYS = [
   ['a1', 'in', true, by('ast', 'a2')], ['a1', 'in', false, by('reb', 'b2')], ['a1', 'out', true, by('ast', null)], ['a1', 'out', false, by('reb', 'a2', false)],
   ['a2', 'ft', true, null], ['a2', 'ft', false, by('reb', 'b1')], ['b1', 'out', false, by('reb', null, false)], ['b1', 'in', null, null],
-  ['b2', 'in', true, by('ast', 'b1')], [null, 'in', false, by('reb', 'a2')],
-].map(([who, zone, made, credit]) => ({ team: who && who[0], label: who && Number(who[1]), zone, made, sure: true, credit }))
+  ['b2', 'in', true, by('ast', 'b1')], [null, 'in', false, by('reb', 'a2')], ['b1', 'in', false, { kind: 'reb', team: 'a', label: null, sure: true }],
+  ['b1', 'in', false, by('ast', 'b2'), true], ['b1', 'out', false, null, true],
+].map(([who, zone, made, credit, fouled = false]) => ({ team: who && who[0], label: who && Number(who[1]), zone, made, fouled, sure: true, credit }))
   .concat(loss('a1', 'b2'), loss('a', 'b1'), loss('b2', null));
 
 test('every number of the table leads back to exactly the shots and lost balls it counted', () => {
@@ -228,5 +282,5 @@ test('every number of the table leads back to exactly the shots and lost balls i
 
 test('without a column, all shots and lost balls of the player or the team are meant, also shots with an unknown result', () => {
   const count = (team, label) => PLAYS.filter((s) => countedIn(s, { team, label })).length;
-  assert.deepEqual([count('a', 1), count('b', 1), count('b', null), count('a', null)], [5, 2, 4, 8]);
+  assert.deepEqual([count('a', 1), count('b', 1), count('b', null), count('a', null)], [5, 5, 7, 8]);
 });

@@ -5,7 +5,7 @@ import { analyzeVideo } from './analysis.js';
 import { buildTracks } from './tracking.js';
 import { buildPossession } from './possession.js';
 import { attackSide } from './attack.js';
-import { withCredits } from './credits.js';
+import { addCredits } from './credits.js';
 import { splitAttacks } from './attacks.js';
 import { findLosses, withTeams } from './losses.js';
 import { findShots } from './shotFinder.js';
@@ -199,21 +199,21 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     state.sideAt = state.tracking && attackSide(state.result, state.tracking);
     recountShots();
   }
-  // シュートの一覧（リバウンドとアシストも）と、だれがボールを持っていたか。シュートだけを直したときは、追跡をやり直さずにここから計算する
+  // シュートの一覧と、だれがボールを持っていたか。シュートだけを直したときは、追跡をやり直さずにここから計算する
   function recountShots() {
     state.shotList = state.tracking ? mergeShots(state.found, state.shots, state.tracking) : [];
     const listed = state.result?.rim ? state.shotList : null; // リングを見張っていない解析では、前のとおり打つ姿勢から決める
     state.possession = state.tracking && buildPossession(state.result, state.tracking, state.edits, listed);
-    if (state.tracking) state.shotList = withCredits(state.shotList, state.possession?.runs ?? [], state.tracking, state.sideAt);
     recountAttacks();
     state.lastT = -1;
     update();
     notify();
   }
-  // 攻撃の区切りと、ボールを失った場面
+  // 攻撃の区切りと、そこから決まるもの（リバウンドとアシスト・ボールを失った場面）
   function recountAttacks() {
-    const { result, possession, tracking } = state;
-    state.attacks = possession && result.rim ? splitAttacks(result, possession.runs, state.shotList, state.sideAt, withTeams(state.losses, tracking)) : null;
+    const { result, possession, tracking, shotList } = state;
+    state.attacks = possession && result.rim ? splitAttacks(result, possession.runs, shotList, state.sideAt, withTeams(state.losses, tracking)) : null;
+    if (tracking) addCredits(shotList, possession, state.attacks ?? [], tracking, result.fps);
     state.lossList = state.attacks ? findLosses(state.attacks, possession, tracking, result.fps) : [];
   }
 

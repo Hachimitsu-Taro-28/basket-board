@@ -6,12 +6,14 @@ export const distToRim = (p) => Math.hypot(p.x - RIM.x, p.y - RIM.y);
 export const shortest = (d) => 0.25 + 0.11 * d, longest = (d) => 0.8 + 0.1 * d;
 
 // ================= 直した記録と合わせる =================
-// 直した記録：{ id, t, by, made, sure, hit?, zone?, reb?, ast?, off? }。直した時に見えていた中身を、丸ごと残す
+// 直した記録：{ id, t, by, made, sure, hit?, zone?, foul?, reb?, ast?, off? }。直した時に見えていた中身を、丸ごと残す
 //   hit：自動で見つけたものを直したとき（手で足したものには無い）　zone：内外を手で選んだとき　off：シュートではない
-//   reb・ast：リバウンドを取った人・パスした人を手で選んだとき（その人の枠。null は「なし」）
+//   foul：打つときにファウルされたか、手で選んだとき
+//   reb・ast：リバウンドを取った人・パスした人を手で選んだとき（その人の枠。リバウンドは、チームの 'a'・'b' もある。null は「なし」）
 const SAME_SHOT = 0.7; // 秒。これより近い自動の結果は、直した記録と同じシュート
 
-// → 時刻順の一覧 [{ id, t, hit, by, chain, team, label, x, y, zone: 'in' / 'out' / 'ft', made, sure, hand: 直した・足したものか, reb?, ast? }]
+// → 時刻順の一覧 [{ id, t, hit, by, chain, team, label, x, y, zone: 'in' / 'out' / 'ft', made, sure, hand: 直した・足したものか, fouled, taker, foul?, reb?, ast? }]
+//   fouled：打つときにファウルされて、外れたか（シュートの本数に数えず、リバウンドも付かない）　taker：手で選んだ、リバウンドを取ったチーム（なければ null）
 // 打った人が選手でなくなっていたら（無効・不明・見間違い）、team と label は null
 export function mergeShots(auto, saved, tracking) {
   // 自動の結果と記録を、時刻の近いものどうしから1対1で組にする。組になった自動の結果は、記録に置きかわる
@@ -22,19 +24,32 @@ export function mergeShots(auto, saved, tracking) {
     replaced.add(s);
     used.add(r);
   }
-  return [
+  const list = [
     ...auto.filter((s) => !replaced.has(s)).map((s) => ({ ...s, hand: false })),
     ...saved.filter((r) => !r.off).map((r) => ({ ...r, hand: true })),
   ].map((s) => withPlayer(s, tracking)).sort((p, q) => p.t - q.t);
+  return list.map((s, i) => {
+    const fouled = s.made === false && s.zone !== 'ft' && (s.foul ?? freeThrowsAfter(list, i).length > 0);
+    return { ...s, fouled, taker: fouled ? null : s.taker };
+  });
+}
+
+// 一覧の i 番目のすぐあとに続く、同じ人のフリースロー
+const FT_NEXT = 30; // 秒。これより間があけば、別のファウルのもの
+export function freeThrowsAfter(shots, i) {
+  const { team, label } = shots[i], found = [];
+  if (label === null) return found;
+  for (let k = i + 1; shots[k]?.zone === 'ft' && shots[k].team === team && shots[k].label === label && shots[k].t - shots[k - 1].t <= FT_NEXT; k++) found.push(shots[k]);
+  return found;
 }
 
 // 番号の付いた、どちらかのチームの選手か（無効・不明・見間違いとして消した人は違う）
 export const isPlayer = (chain, tracking) => !!chain && (chain.team === 'a' || chain.team === 'b') && chain.label != null && tracking.visible(chain);
 
-function withPlayer({ id, t, hit, by, zone, made, sure, hand, reb, ast }, tracking) {
+function withPlayer({ id, t, hit, by, zone, made, sure, hand, foul, reb, ast }, tracking) {
   const chain = tracking.keyToChain.get(by) ?? null;
   const i = chain ? chain.pts.findIndex((p) => p.key === by) : -1;
-  const known = isPlayer(chain, tracking);
+  const known = isPlayer(chain, tracking), taker = tracking.keyToChain.get(reb);
   const x = chain ? chain.sx[i] : null, y = chain ? chain.sy[i] : null;
   const d = chain ? distToRim({ x, y }) : 0;
   return {
@@ -43,7 +58,8 @@ function withPlayer({ id, t, hit, by, zone, made, sure, hand, reb, ast }, tracki
     team: known ? chain.team : null, label: known ? chain.label : null,
     zone: zone ?? (chain ? zoneAt(chain, i) : null),
     sure: known && sure,
-    ...(reb !== undefined && { reb }), ...(ast !== undefined && { ast }),
+    taker: made !== false ? null : reb === 'a' || reb === 'b' ? reb : isPlayer(taker, tracking) ? taker.team : null,
+    ...(foul !== undefined && { foul }), ...(reb !== undefined && { reb }), ...(ast !== undefined && { ast }),
   };
 }
 
@@ -87,7 +103,7 @@ export const POINTS = { normal: { in: 2, out: 3, ft: 1 }, three: { in: 1, out: 2
 const emptyRow = (team, label) => ({ team, label, points: 0, made: 0, tries: 0, in: [0, 0], out: [0, 0], ft: [0, 0], reb: [0, 0], ast: 0, stl: 0, to: 0 });
 
 // 選手ごと（チームと番号でまとめる）とチームごとの数字
-//   made・tries：入った本数・打った本数（フリースローは混ぜない）　in・out・ft：3P線の内・外・フリースローの [入った, 打った]
+//   made・tries：入った本数・打った本数（フリースローは混ぜない。ファウルされて外れたものは数えない）　in・out・ft：3P線の内・外・フリースローの [入った, 打った]
 //   reb：リバウンド [全部, 打ったのと同じチームが取った数]　ast：アシスト（どちらも credits.js の credit から）
 //   to：ボールを失った数（ターンオーバー）　stl：それを取った数（スティール）
 // plays：シュートと、ボールを失った場面（losses.js。lost が付いている）
@@ -111,7 +127,7 @@ export function shotStats(plays, rule = POINTS.normal) {
       continue;
     }
     if (made == null) continue;
-    count(s, (row) => {
+    if (!s.fouled) count(s, (row) => {
       row.points += made ? rule[zone] : 0;
       row[zone][0] += made;
       row[zone][1]++;
@@ -141,5 +157,5 @@ export function countedIn(play, who, column) {
   if (credited) return one.kind === column;
   if (!column) return true;
   if (play.lost || column === 'to') return !!play.lost && column === 'to';
-  return play.made != null && COUNTED[column](play);
+  return play.made != null && !play.fouled && COUNTED[column](play);
 }

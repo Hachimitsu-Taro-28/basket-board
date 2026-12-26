@@ -19,7 +19,7 @@ const EPS = 1e-6;
 
 const TEAMS = ['a', 'b'];
 
-// runs：ボールを持っていた人の順番（possession.js）　shots：シュートの一覧（shots.js。リバウンドの credit は、手で選んだものだけを使う）　sideAt(t)：並び方がどちらの攻めに見えるか（attack.js）
+// runs：ボールを持っていた人の順番（possession.js）　shots：シュートの一覧（shots.js）　sideAt(t)：並び方がどちらの攻めに見えるか（attack.js）
 // marks：手で決めたこと [{ t, team, off, from }]（t に team がボールを失った。off なら、from に始まった攻撃では失っていない）
 // → 時刻順の [{ team, t0, t1, shots: その間のシュート, end }]
 //   end：'in' 入った・'out' 外れて相手へ・'lost' シュートで終わらずに相手へ・'stop' 動画がそこで終わった
@@ -34,7 +34,6 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
   const nextOf = (s) => shots.find((q) => q.t > s.hit);
   const fouled = (s) => { const q = nextOf(s); return !!q && q.zone === 'ft' && q.team === s.team && q.t - s.hit <= FT_NEXT; };
   const gives = (s) => s.made && !fouled(s); // 入ったので、次は必ず相手のボール
-  const taker = (s) => (s.credit?.kind === 'reb' && s.credit.hand ? s.credit.team : null); // 手で選んだ、リバウンドを取ったチーム
   // 手で決めたことのうち、使えるもの。シュートが飛んでいる間には、ボールを失えない
   const told = marks.filter(({ t, team, off }) => off || !shots.some((s) => at(t) + (s.team === team) >= at(s.t) && at(t) <= at(s.hit)));
 
@@ -54,7 +53,7 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
   for (const s of shots) {
     against(s.team, at(s.t), SHOOTER);
     if (!fouled(s)) landed.set(at(s.hit) + 1, s);
-    if (at(s.hit) + 1 < n) against(taker(s), at(s.hit) + 1, NEVER);
+    if (at(s.hit) + 1 < n) against(s.taker, at(s.hit) + 1, NEVER); // 手で選んだ、リバウンドを取ったチーム
   }
   const kept = [new Uint8Array(n), new Uint8Array(n)]; // 手で「失っていない」とした間
   for (const { t, team, off, from } of told) {
@@ -84,7 +83,7 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
   }
   const frameAt = (t) => at(t) / fps; // その時刻のコマ
   const markOf = (p) => told.find((m) => !m.off && m.team === p.team && frameAt(m.t) > p.t0 - EPS && frameAt(m.t) < p.t1 - EPS);
-  const tookIn = (p, s) => taker(s) === p.team && s.hit > p.t0 - 1.5 / fps && s.hit < p.t1; // 手で選んだ人がボールを取って、この攻撃が始まったか
+  const tookIn = (p, s) => s.taker === p.team && s.hit > p.t0 - 1.5 / fps && s.hit < p.t1; // 手で選んだ人がボールを取って、この攻撃が始まったか
 
   // ボールを持っていた様子のない所は、攻撃に数えない。そこを除いて同じチームが続くなら、1回にまとめる
   const list = [];
@@ -114,7 +113,7 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
   return list.map((p, i) => {
     const next = list[i + 1], shot = p.shots[p.shots.length - 1], marked = markOf(p);
     // 打っていないか、外れたあとに味方が取った
-    const again = !shot || taker(shot) === p.team || p.runs.some((r) => r.firm && r.t0 > shot.hit + 0.3) || marked?.t > shot.hit;
+    const again = !shot || shot.taker === p.team || p.runs.some((r) => r.firm && r.t0 > shot.hit + 0.3) || marked?.t > shot.hit;
     const end = p.shots.some((s) => s.made) ? 'in' : !again ? 'out' : next ? 'lost' : 'stop';
     return { p, next, end, mark: end === 'lost' ? marked : undefined };
   }).map(({ p, next, end, mark }) => {

@@ -140,16 +140,14 @@ test('a lost ball added by hand after a missed shot is lost, even when nobody wa
   assert.deepEqual([first.team, first.end, first.shots.length, first.held], ['a', 'lost', 1, 9]);
 });
 
-test('a rebound chosen by hand decides who attacks next', () => {
-  const again = (credit) => say(split({ shots: [[5, 'a1', { credit }], [12, 'a2', IN]], holds: [['a1', 1, 5]], side: [['a', 13]], sec: 14 }));
-  const by = (team, more) => ({ kind: 'reb', team, sure: true, hand: true, ...more });
-  assert.equal(again(by('b', { hand: false })), 'a in'); // 自動の答えは、ほかの手がかりのほうを信じる
-  assert.equal(again(by('b')), 'a out、b lost、a in');
-  assert.equal(again(by(null, { none: true })), 'a in'); // 「なし」は、何も変えない
+test('the team chosen by hand for the rebound decides who attacks next', () => {
+  const again = (taker) => say(split({ shots: [[5, 'a1', { taker }], [12, 'a2', IN]], holds: [['a1', 1, 5]], side: [['a', 13]], sec: 14 }));
+  assert.equal(again(null), 'a in');
+  assert.equal(again('b'), 'a out、b lost、a in');
 
-  const other = (credit) => say(split({ shots: [[5, 'a1', { credit }], [20, 'b1', IN]], holds: [['a1', 1, 5], ['b1', 16, 20]], side: [['a', 7], ['b', 40]] }).slice(0, 2));
+  const other = (taker) => say(split({ shots: [[5, 'a1', { taker }], [20, 'b1', IN]], holds: [['a1', 1, 5], ['b1', 16, 20]], side: [['a', 7], ['b', 40]] }).slice(0, 2));
   assert.equal(other(null), 'a out、b in');
-  assert.equal(other(by('a')), 'a lost、b in');
+  assert.equal(other('a'), 'a lost、b in');
 });
 
 // ---------- 終わり方を見せるシュート ----------
