@@ -276,3 +276,20 @@ test('a chosen assist is dropped when the shooter was changed to that player or 
   assert.equal(first([made(10, 'b2', { ast })], holds), 'b1');
   assert.equal(first([made(10, 'a2', { ast })], [['a3', 5, 8], released('a2', 9, 10)]), 'a3');
 });
+
+// ---------- 打った瞬間・パスの瞬間に、相手と重なって見えない人 ----------
+function hide(tr, name, from, to) {
+  const c = tr.who[name], keep = c.pts.map(({ t }) => t <= from || t >= to);
+  for (const k of ['pts', 'sx', 'sy']) c[k] = c[k].filter((_, i) => keep[i]);
+  return tr;
+}
+test('the pass to a shooter who was hidden when shooting is still found', () => {
+  const tr = hide(people(NAMES, { a1: [7.5, 3] }), 'a1', 9, 11);
+  assert.equal(first([made(10.2, 'a1', { by: at(11, 'a1') })], [['a2', 5, 8], released('a1', 9, 10)], { tr }), 'a2');
+});
+
+test('a hidden passer chosen by hand passed before the shot, even if seen only after it', () => {
+  const tr = hide(people(NAMES), 'a2', 5, 11);
+  const [c] = credits([made(10, 'a1', { ast: at(11, 'a2') })], [released('a1', 9, 10)], { tr });
+  assert.deepEqual([say(c), c.t], ['a2', 10]);
+});

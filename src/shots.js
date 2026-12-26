@@ -70,6 +70,12 @@ export function placeOf({ pts, sx, sy }, i, t) {
   return { x: sx[k] + (sx[k + 1] - sx[k]) * r, y: sy[k] + (sy[k + 1] - sy[k]) * r };
 }
 
+// 打った人が、最後にボールを持っていたコマ（何枚目か）。打った時刻に見つかっていなければ、放す直前のコマ
+export function releasedAt({ chain, by, t }, fps) {
+  const seen = chain.pts.find((p) => p.key === by).t;
+  return Math.abs(seen - t) <= HIDDEN ? Number(by.split(':')[0]) : Math.floor(t * fps + 1e-6);
+}
+
 function withPlayer({ id, t, hit, by, zone, made, sure, hand, foul, reb, ast }, tracking) {
   const chain = tracking.keyToChain.get(by) ?? null;
   const i = chain ? chain.pts.findIndex((p) => p.key === by) : -1;

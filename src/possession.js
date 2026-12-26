@@ -2,7 +2,7 @@
 //
 // AIは、ボールが体で隠れると見失う。そこで「次の人が持っているのを見るまでは、前の人が持ち続けている」とみなす。
 // 1コマだけの見間違いで持ち主が入れ替わらないよう、動画全体を通していちばんつじつまの合う順番を選ぶ。
-import { isPlayer } from './shots.js';
+import { isPlayer, placeOf, releasedAt } from './shots.js';
 
 // 手がかりの強さ [AIの自信がこれ以上なら, 強さ]。持ち主の分かっている動画で、正しい人と別の人に出た回数を数えて決めた。
 // 自信が 0.2 に届かないものは、どちらにも同じくらい出るので使わない
@@ -98,8 +98,8 @@ export function buildPossession(result, tracking, edits = {}, shots = null) {
     landed.add(frames.findIndex((f) => f.t > s.hit - EPS));
     const k = s.team ? chains.indexOf(s.chain) : -1;
     if (k < 0) continue;
-    const i = s.chain.pts.findIndex((p) => p.key === s.by), fi = Number(s.by.split(':')[0]);
-    hints[fi].set(k, { v: 60, shot: true, end: s.t, at: { x: s.chain.sx[i], y: s.chain.sy[i] } });
+    const i = s.chain.pts.findIndex((p) => p.key === s.by), fi = Math.min(releasedAt(s, fps), frames.length - 1);
+    hints[fi].set(k, { v: 60, shot: true, end: s.t, at: placeOf(s.chain, i, s.t) });
     nobody[fi] = 0;
   }
   for (const m of manual) if (m.on) { hints[m.fi].set(m.k, { v: 100, shot: false, hand: true, at: m.at }); nobody[m.fi] = 0; }

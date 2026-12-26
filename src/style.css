@@ -510,10 +510,10 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
 .shot-acts .btn { flex: 1; padding: 0 4px; }
 #shot-ask { margin: 0; font-size: 15px; line-height: 1.45; }
 #shot-choices { display: grid; gap: 6px; }
-#shot-choices .shot-row { gap: 6px; font-weight: 600; }
+#shot-choices .shot-row { gap: 6px; flex-wrap: wrap; font-weight: 600; }
 #shot-choices .team-a { color: var(--team-a); }
 #shot-choices .team-b { color: var(--team-b); }
-#shot-choices .btn { flex: 1 1 0; max-width: 84px; min-width: 0; padding: 0; color: inherit; font-weight: 600; }
+#shot-choices .btn { flex: 1 1 40px; max-width: 84px; min-width: 0; padding: 0; color: inherit; font-weight: 600; }
 #shot-choices .whole { flex: 0 0 auto; max-width: none; padding: 0 10px; }
 #shot-choices small { font-size: 13px; line-height: 17px; color: var(--sub); }
 #shot-choices[hidden] { display: none; }

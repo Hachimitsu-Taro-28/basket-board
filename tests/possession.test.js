@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPossession, ballStats } from '../src/possession.js';
+import { nearest } from '../src/shots.js';
 
 const FPS = 3;
-// script：選手 → { team, from, to, have:{コマ:値}, shot:{}, edit:{コマ:true/false} }。選手は x が100ずつ離れて立つ
+// script：選手 → { team, from, to, hidden: [見えないコマの、初めと終わり], have:{コマ:値}, shot:{}, edit:{コマ:true/false} }。選手は x が100ずつ離れて立つ
 // listed：シュートの一覧 [{ who: 選手（いなければ、だれか分からない）, at: 放したコマ（小数も）, hit: 届いたコマ }]
 function make(n, script, balls = {}, listed = null, fps = FPS) {
   const frames = Array.from({ length: n }, (_, i) => ({ t: i / fps, dets: [], balls: balls[i] || [] }));
@@ -12,6 +13,7 @@ function make(n, script, balls = {}, listed = null, fps = FPS) {
   const chains = Object.entries(script).map(([label, s], k) => {
     const pts = [];
     for (let i = s.from ?? 0; i <= (s.to ?? n - 1); i++) {
+      if (s.hidden && i >= s.hidden[0] && i <= s.hidden[1]) continue;
       const di = frames[i].dets.length;
       frames[i].dets.push({ b: [k * 100, 0, k * 100 + 40, 100], s: 0.9, h: s.have?.[i], j: s.shot?.[i] });
       const key = `${i}:${di}`;
@@ -22,7 +24,7 @@ function make(n, script, balls = {}, listed = null, fps = FPS) {
   });
   const shots = listed && listed.map(({ who, at, hit }) => {
     const chain = chains.find((c) => c.label === who) ?? null;
-    return { chain, team: chain && chain.team, by: chain && chain.pts.find((p) => p.key.startsWith(`${Math.floor(at)}:`)).key, t: at / fps, hit: hit / fps };
+    return { chain, team: chain && chain.team, by: chain && (chain.pts.find((p) => p.key.startsWith(`${Math.floor(at)}:`)) ?? nearest(chain, at / fps)).key, t: at / fps, hit: hit / fps };
   });
   return buildPossession({ hoops: true, fps, frames }, { chains, visible: () => true }, edits, shots);
 }
@@ -224,4 +226,15 @@ test('how likely each player was to have the ball: 0 for the likeliest, less for
   assert.ok(all.likely(5, A) > all.likely(5, B) && all.likely(5, B) > all.likely(5, C)); // 味方へのパスより、相手に取られるほうが起こりにくい
   assert.equal(all.likely(9, B), 0);
   assert.equal(all.likely(5, { team: 'ref' }), -Infinity); // 選手でない人
+});
+
+test('a shooter hidden when letting go still holds the ball until that moment, not where they were seen next', () => {
+  const p = make(24, { A: { hidden: [6, 11] }, B: { have: { 2: 0.9, 3: 0.9 } } }, {}, [{ who: 'A', at: 10.5, hit: 14 }]);
+  assert.deepEqual(runs(p), [['B', 2, 10], ['A', 10, 11, 'shot']]);
+  assert.deepEqual(passes(p), ['B>A']);
+});
+
+test('a shot added after the last picture by someone unseen does not break anything', () => {
+  const p = make(24, { A: { hidden: [20, 23] } }, {}, [{ who: 'A', at: 25, hit: 26 }]);
+  assert.deepEqual(runs(p).map((r) => r[0]), ['A']);
 });

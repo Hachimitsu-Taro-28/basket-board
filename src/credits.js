@@ -7,7 +7,7 @@
 //     自分で取ったボールから決めた → なし
 //   打つときにファウルされて外れたシュート → リバウンドは付かない。フリースローが1本でも入れば、その前のパスがアシスト
 import { RIM } from './rimWatch.js';
-import { distToRim, freeThrowsAfter, isPlayer } from './shots.js';
+import { distToRim, freeThrowsAfter, isPlayer, releasedAt } from './shots.js';
 
 const REB_WITHIN = 5; // 秒。リングに届いてからこれ以内に持った人が、取った人。だれもいなければ、プレーが止まったとみる
 const REB_SOON = 2; // 秒。初めて見えたのがこれより後なら、その前にほかの人が取ったかもしれない
@@ -55,12 +55,14 @@ function chosen(s, kind, tracking) {
   const chain = tracking.keyToChain.get(key);
   if (!isPlayer(chain, tracking)) return UNKNOWN; // 選んだ人が、あとで「無効」などになった
   if (kind === 'ast' && (chain.team !== s.team || samePlayer(chain, s))) return null; // 打った人を変えたので、もう合わない
-  return { chain, t: chain.pts.find((p) => p.key === key).t, sure: true };
+  const { t } = chain.pts.find((p) => p.key === key);
+  return { chain, t: kind === 'ast' ? Math.min(t, s.t) : t, sure: true }; // パスのとき見つかっていなかった人は、枠が、打ったあとのことがある
 }
 
 // このシュートを打つまで、打った人が持っていた所（何番目か。なければ -1）
-function ownRun(s, runs) {
-  const seen = s.chain?.pts.find((p) => p.key === s.by).t;
+function ownRun(s, runs, fps) {
+  if (!s.chain) return -1;
+  const seen = releasedAt(s, fps) / fps;
   return runs.findIndex((r) => r.shot && r.chain === s.chain && Math.abs(r.last - seen) < SAME_FRAME);
 }
 
@@ -81,7 +83,7 @@ function touched(team, but, from, to, { touching, fps }) {
 
 // ================= リバウンド =================
 function rebound(s, i, game) {
-  const { shots, runs, attacks, fps, end } = game, own = ownRun(s, runs), next = shots[i + 1];
+  const { shots, runs, attacks, fps, end } = game, own = ownRun(s, runs, fps), next = shots[i + 1];
   const after = runs.filter((r, k) => k !== own && r.t0 > s.hit - EPS && r.t0 <= s.hit + REB_WITHIN + EPS && !(next && r.t0 > next.hit - EPS));
   // 次に攻めたチームが、取ったチーム。攻めていないチームの人が見えても、触っただけか見間違い
   const landed = (Math.round(s.hit * fps) + 1) / fps;
@@ -98,7 +100,7 @@ function rebound(s, i, game) {
 
 // ================= アシスト =================
 function assist(s, i, game) {
-  const { shots, runs, attacks, fps } = game, k = ownRun(s, runs);
+  const { shots, runs, attacks, fps } = game, k = ownRun(s, runs, fps);
   if (k < 0) return UNKNOWN;
   // この攻撃が始まった時刻。途中で外れたシュートがあれば、そのあとから
   const begun = attacks.find((p) => p.shots.some((q) => q.id === s.id))?.t0 ?? 0, landed = shots[i - 1]?.hit ?? 0, start = Math.max(begun, landed);
