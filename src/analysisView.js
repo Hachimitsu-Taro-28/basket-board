@@ -4,6 +4,7 @@ import { el } from './court.js';
 import { analyzeVideo } from './analysis.js';
 import { buildTracks } from './tracking.js';
 import { buildPossession } from './possession.js';
+import { attackSide } from './attack.js';
 import { withCredits } from './credits.js';
 import { findShots } from './shotFinder.js';
 import { POINTS, mergeShots } from './shots.js';
@@ -66,6 +67,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     pointRule: 'normal', // 点の数え方（shots.js の POINTS）。別の動画を開いても、選び直すまで変えない
     tracking: null,
     possession: null, // だれがボールを持っていたか（バスケ専用AIで解析したときだけ）
+    sideAt: null, // その時刻の並び方が、どちらの攻めに見えるか（中身は attack.js）
     selected: null, // 選んでいるチェーン
     picking: false, // チーム色の登録中
     show: true, // 作戦盤に解析結果を出すか（準備で手動マーカーを使うときは出さない）
@@ -188,6 +190,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       state.selected = null;
     }
     state.found = state.tracking ? findShots(state.result, state.tracking, calibration, state.edits) : [];
+    state.sideAt = state.tracking && attackSide(state.result, state.tracking);
     recountShots();
   }
   // シュートの一覧（リバウンドとアシストも）と、だれがボールを持っていたか。シュートだけを直したときは、追跡をやり直さずにここだけ計算する
@@ -195,7 +198,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     state.shotList = state.tracking ? mergeShots(state.found, state.shots, state.tracking) : [];
     const listed = state.result?.rim ? state.shotList : null; // リングを見張っていない解析では、前のとおり打つ姿勢から決める
     state.possession = state.tracking && buildPossession(state.result, state.tracking, state.edits, listed);
-    state.shotList = withCredits(state.shotList, state.possession?.runs ?? [], state.tracking);
+    if (state.tracking) state.shotList = withCredits(state.shotList, state.possession?.runs ?? [], state.tracking, state.sideAt);
     state.lastT = -1;
     update();
     listeners.forEach((f) => f());
@@ -330,7 +333,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       g.chain = p.chain;
       g.append(el('circle', { r: p.team === 'none' ? 0.34 : 0.45 }));
       const txt = el('text', { y: 0.18, 'font-size': 0.5 });
-      txt.textContent = p.team === 'none' ? '?' : String(p.label);
+      txt.textContent = p.team === 'none' ? '?' : p.label ?? '?'; // 番号のない人は、コートの外で待っていた人など
       g.append(txt);
       if (p.chain === holder) g.append(el('circle', { class: 'ball-dot', cx: 0.4, cy: -0.4, r: 0.2 }));
       boardLayer.append(g);

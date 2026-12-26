@@ -10,9 +10,8 @@ function side(people, { sec = 4, hidden = [], unnumbered = [] } = {}) {
     const at = frames.map((f) => (typeof x === 'function' ? x(f.t) : [x, y]));
     return { name: k, team, label: unnumbered.includes(k) ? null : k + 1, pts: frames.map((_, i) => ({ key: `${i}:${k}` })), sx: at.map((p) => p[0]), sy: at.map((p) => p[1]) };
   });
-  const list = attackSide({ frames, fps }, { chains, visible: (c) => !hidden.includes(c.name) });
-  assert.equal(list.length, frames.length);
-  return list;
+  const at = attackSide({ frames, fps }, { chains, visible: (c) => !hidden.includes(c.name) });
+  return [-1, ...frames.map((f) => f.t), sec + 1].map(at); // 動画の外の時刻は、いちばん近い所と同じ
 }
 // 3対3。守る人は、それぞれの相手とリング（7.5, 1.575）の間にいる
 const OUT = [[3, 6], [7.5, 9], [12, 6]], IN = [[4.4, 4.7], [7.5, 7.2], [10.6, 4.7]];
@@ -34,6 +33,7 @@ test('opponents who are far from each other, or as far from the ring as each oth
   assert.ok(side([['a', 4.5, 5], ['b', 10.5, 5]]).every((v) => Math.abs(v) < 0.05));
   assert.ok(side([['a', 4, 5]]).every((v) => v === 0));
   assert.ok(side([]).every((v) => v === 0));
+  assert.equal(attackSide({ frames: [], fps: 3 }, { chains: [] })(1), 0);
 });
 
 test('someone cutting past the defender for a moment does not turn it around', () => {

@@ -26,8 +26,8 @@ const released = (name, t0, t) => [name, t0, t, { shot: true, t1: t }];
 
 const say = (c) => (c && `${c.team ? c.team + c.label : c.none ? 'なし' : ''}${c.sure ? '' : '？'}`);
 // holds の順に持っていたときの、1本めのシュートの答え
-function credits(shots, holds, tr = TR()) {
-  return withCredits(shots.map((s) => shot(tr, ...s)), holds.map(hold(tr)), tr).map((s) => s.credit);
+function credits(shots, holds, tr = TR(), sideAt = undefined) {
+  return withCredits(shots.map((s) => shot(tr, ...s)), holds.map(hold(tr)), tr, sideAt).map((s) => s.credit);
 }
 const first = (...args) => say(credits(...args)[0]);
 
@@ -59,6 +59,24 @@ test('someone who shoots right after a miss took the rebound', () => {
 test('the shooter is not taken for the rebounder when the release was set by hand between two frames', () => {
   const holds = [released('a1', 10.33, 10.33), ['b1', 11, 12]];
   assert.equal(first([[10.2, 'a1', { hit: 10.3 }]], holds), 'b1');
+});
+
+test('the team that attacks 4 seconds after the miss took the rebound', () => {
+  const holds = [released('a1', 8, 10), ['b2', 12, 13], ['a2', 14, 15]]; // 11秒にリングへ届いた
+  const seen = (value, list = holds) => say(credits([[10, 'a1']], list, TR(), (t) => (Math.abs(t - 15) < 0.01 ? value : 0))[0]);
+  assert.equal(seen(-0.8), 'b2');
+  assert.equal(seen(0.8), 'a2？'); // b2 は、触っただけか見間違い
+  assert.equal(seen(0.8, holds.slice(0, 2)), 'b2？'); // 取ったのがだれかは、見えていない
+  assert.equal(seen(0.8, [...holds.slice(0, 2), ['a2', 16.33, 17]]), 'b2？'); // 5秒より後
+  assert.equal(seen(0.2), 'b2'); // どちらの攻めか、はっきりしない
+});
+
+test('when the next shot comes sooner, the team of its shooter took the rebound', () => {
+  const holds = [released('a1', 8, 10), ['b2', 11.33, 12], released('a2', 13, 13)];
+  const next = (name, more) => say(credits([[10, 'a1'], [13, name, more]], holds, TR(), () => -1)[0]); // 並び方は、次のシュートのあとのもの
+  assert.equal(next('a2'), 'a2？');
+  assert.equal(next('a2', { sure: false }), 'b2'); // 次に打った人が確かでなければ、使わない
+  assert.equal(next('b1'), 'b2');
 });
 
 test('nothing to credit: unknown result, made free throw, free throw with another one to come, made shot of nobody', () => {

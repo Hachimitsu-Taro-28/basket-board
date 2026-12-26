@@ -67,8 +67,7 @@ export function findShots(result, tracking, calibration, edits = {}) {
   const netWorks = found.filter((s) => s.net.sway >= NET_SWUNG).length >= CLEAR_NETS;
   for (const s of found) s.made = wentIn(s.net, netWorks);
 
-  const side = attackSide(result, tracking);
-  const flow = gameFlow(found, view.possession.runs, (t) => side[Math.min(side.length - 1, Math.round(t * result.fps))]);
+  const flow = gameFlow(found, view.possession.runs, attackSide(result, tracking));
   return found.map(({ id, throwers }, n) => {
     const [best, second] = throwers.map((p) => ({ ...p, score: p.score + HINT.flow * Math.max(LEAST.flow, flow[n][p.chain.team]) })).sort((p, q) => q.score - p.score);
     return { id, t: best.t, hit: best.hit, by: best.key, made: wentIn(netAt(view, best.hit), netWorks), sure: best.score >= SURE.best && best.score - (second?.score ?? 0) >= SURE.lead };
