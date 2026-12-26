@@ -6,9 +6,9 @@
 //
 // 手動で直した内容（edits）は「どの時刻のどの人か」(キー "枚目:何人目") に記録するので、
 // 位置合わせを直して計算し直しても消えない。
-import { comeBack } from './comeBack.js';
 import { linkPlayers } from './link.js';
 import { fixNumber, renumber } from './numberFix.js';
+import { giveNumbers } from './numbers.js';
 
 const TEAM_SIZE = 5; // コートに出るのは1チーム5人まで
 const UNSURE = 0.5; // チームのはっきり度がこれより小さい人は、色で決めきれていない（目で付けた正解では、0.75以上の人に間違いはなかった）
@@ -101,17 +101,6 @@ function findExtras(players, size, frames, fps) {
     }
   }
   return extras;
-}
-
-// 保存したときに、この人の枠にいちばん多く付いていた番号（同じチームのものだけ。なければ null）
-function savedNumber({ team, pts }, saved) {
-  const count = {};
-  for (const { fi, di } of pts) {
-    const mark = saved?.[fi]?.split(',')[di];
-    if (mark?.[0] === team) count[mark] = (count[mark] || 0) + 1;
-  }
-  const [most] = Object.keys(count).sort((p, q) => count[q] - count[p]);
-  return most ? Number(most.slice(1)) : null;
 }
 
 // 入れ替わりの手直しに合わせて、つながりを組み替える。
@@ -223,33 +212,7 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
   // ---------- 2. 番号を付ける（同じ時間に重ならない範囲で、小さい番号から使い回す）----------
   for (const team of ['a', 'b', 'none']) {
     // コートの外にいる人（ベンチ・待っている人・係など）には番号を付けない
-    const list = chains.filter((c) => c.team === team && visible(c) && (c.entered || c.edited));
-    const overlaps = (a, b) => a.start <= b.end + 0.5 && a.end >= b.start - 0.5;
-    for (const c of list) c.label ??= savedNumber(c, saved);
-    // 同じ時間に同じ番号が2人いたら、短いほうの番号を付け直す（手直しでつながり方が変わったとき用。手で付けた番号は、保存した番号より先に残す）
-    const kept = [];
-    for (const c of [...list].sort((a, b) => b.manualLabel - a.manualLabel || b.pts.length - a.pts.length)) {
-      if (c.label == null) continue;
-      if (kept.some((o) => o.label === c.label && overlaps(o, c))) { c.label = null; c.manualLabel = false; }
-      else kept.push(c);
-    }
-    // 背番号が分かっている人から先に付ける
-    for (const c of [...list].sort((p, q) => (q.shirt != null) - (p.shirt != null))) {
-      if (c.label != null) continue;
-      const busy = (n, margin) => list.some((o) => o !== c && o.label === n && o.start <= c.end + margin && o.end >= c.start - margin);
-      // 同じ背番号の人がもういたら、その番号（いなくなって、別の所から戻ってきたとき）
-      const same = c.shirt != null && list.find((o) => o !== c && o.shirt === c.shirt && o.label != null && !busy(o.label, 0));
-      if (same) { c.label = same.label; continue; }
-      // 前にその番号だった人では、なさそうな度合い（まだ使っていない番号は1）。いなくなったばかりの、近くにいた人の番号を選ぶ
-      const doubt = (n) => {
-        const before = list.filter((o) => o.label === n && o.end < c.start).sort((p, q) => q.end - p.end)[0];
-        return before ? comeBack(before.pts[before.pts.length - 1], c.pts[0]) : 1;
-      };
-      // 同じ番号が続けて別の人に付くと紛らわしいので、0.5秒あける。それで空きがなければ、あけずに使い回す
-      const free = (margin) => [1, 2, 3, 4, 5].filter((n) => !busy(n, margin)).sort((p, q) => doubt(p) - doubt(q) || p - q)[0];
-      c.label = free(0.5) ?? free(0);
-      if (c.label == null) for (c.label = TEAM_SIZE + 1; busy(c.label, 0);) c.label++;
-    }
+    giveNumbers(chains.filter((c) => c.team === team && visible(c) && (c.entered || c.edited)), size, saved);
   }
 
   // 位置のガタつきを少しならす（手動で動かした点はそのまま）
