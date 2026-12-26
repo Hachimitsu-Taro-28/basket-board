@@ -25,6 +25,7 @@ const ONE_VISIT = 1.1; // 秒。この間に続けて見えたボールは、1�
 const HELD_UP = 0.4; // 秒。リングのすぐ下で打つ人は、届く前にもリングのそばでボールを持っている。その分、届いた時刻に幅を持たせる
 
 const LOOK_BACK = 2.4; // 秒。リングに来る前の、この時間の中で放した人を探す
+const HIDDEN_SEC = 1; // 見えなかったのがこの時間（秒）のうちなら、その間は、前後の場所の間にいたとみる（打つ瞬間に、ほかの選手の陰に入ることがある）
 const MAX_DIST = 11; // m
 const HAND_Z = 2.3; // m。放す高さ
 const GRAVITY = 9.8;
@@ -113,20 +114,32 @@ function seenBalls({ frames, moved, cam }) {
 }
 
 // コマごとの、番号の付いた両チームの選手 { key, chain, at: 何番目の枠か, x, y: コート上の場所, box, shot, have, hand: 手元のボール }
-function seenPlayers({ frames, moved, balls }, tracking) {
+// 少しの間だけ見えなかった人も入れる（key と at は、近いほうの見えていた枠）
+function seenPlayers({ frames, fps, moved, balls }, tracking) {
   const out = frames.map(() => []);
+  const add = (chain, at, fi, { x, y, box, shot = 0, have = 0 }) => {
+    const w = box[2] - box[0], h = box[3] - box[1];
+    const inHand = balls[fi].filter((b) => {
+      const across = Math.abs(b.x - (box[0] + box[2]) / 2) / w, down = (b.y - box[1]) / h;
+      return across < 0.75 && down > -0.35 && down < 1;
+    });
+    out[fi].push({ key: chain.pts[at].key, chain, at, x, y, box, shot, have, hand: Math.max(0, ...inHand.map((b) => b.s)) });
+  };
   for (const chain of tracking.chains) {
     if ((chain.team !== 'a' && chain.team !== 'b') || chain.label == null || !tracking.visible(chain)) continue;
-    chain.pts.forEach(({ key }, at) => {
+    const seen = chain.pts.map(({ key }, at) => {
       const [fi, di] = key.split(':').map(Number);
       const d = frames[fi].dets[di], [mx, my] = moved[fi];
-      const box = [d.b[0] - mx, d.b[1] - my, d.b[2] - mx, d.b[3] - my];
-      const w = box[2] - box[0], h = box[3] - box[1];
-      const inHand = balls[fi].filter((b) => {
-        const across = Math.abs(b.x - (box[0] + box[2]) / 2) / w, down = (b.y - box[1]) / h;
-        return across < 0.75 && down > -0.35 && down < 1;
-      });
-      out[fi].push({ key, chain, at, x: chain.sx[at], y: chain.sy[at], box, shot: d.j || 0, have: d.h || 0, hand: Math.max(0, ...inHand.map((b) => b.s)) });
+      return { fi, x: chain.sx[at], y: chain.sy[at], box: [d.b[0] - mx, d.b[1] - my, d.b[2] - mx, d.b[3] - my], shot: d.j, have: d.h };
+    });
+    seen.forEach((p, at) => {
+      add(chain, at, p.fi, p);
+      const q = seen[at + 1], n = q ? q.fi - p.fi : 0;
+      if (n > HIDDEN_SEC * fps) return;
+      for (let k = 1; k < n; k++) {
+        const mix = (from, to) => from + ((to - from) * k) / n;
+        add(chain, k * 2 <= n ? at : at + 1, p.fi + k, { x: mix(p.x, q.x), y: mix(p.y, q.y), box: p.box.map((v, j) => mix(v, q.box[j])) });
+      }
     });
   }
   return out;

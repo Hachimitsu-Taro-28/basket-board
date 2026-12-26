@@ -20,7 +20,7 @@ function thrown(from, t, fly, { through = false, s = 0.6, hold = 0.7 } = {}) {
 }
 
 // 解析の結果と追跡の結果を作る
-// people：名前 → { at: [x, y], team（ふつうは a）, label, shot・have: { コマ: 強さ } }
+// people：名前 → { at: [x, y], team（ふつうは a）, label, shot・have: { コマ: 強さ }, gone: 隠れて見えないコマ }
 // balls：thrown か、[x, y, 高さ, 自信]（ずっとそこに見えるもの）を返す関数の並び
 // frame：コマ → 足すもの（net・rb など。rb は [x, y, 高さ, 自信] の並び）、shift：コマ → カメラが動いた分（px）
 // rim：結果に入れるリングの場所（true はカメラに映った所、false は記録なし）
@@ -36,10 +36,11 @@ function play({ sec = 8, fps = 3, people, balls = [], frame = {}, shift = () => 
     };
   });
   const chains = Object.entries(people).map(([name, q], k) => {
-    const pts = frames.map((f, i) => {
+    const pts = frames.flatMap((f, i) => {
+      if (q.gone?.includes(i)) return [];
       const [dx, dy] = shift(i), [x0, y0, x1, y1] = cam.person(...q.at);
       f.dets.push({ b: [x0 + dx, y0 + dy, x1 + dx, y1 + dy].map(Math.round), s: 0.9, ...(q.shot?.[i] ? { j: q.shot[i] } : {}), ...(q.have?.[i] ? { h: q.have[i] } : {}) });
-      return { key: `${i}:${f.dets.length - 1}`, fi: i, di: f.dets.length - 1, t: i / fps, x: q.at[0], y: q.at[1] };
+      return [{ key: `${i}:${f.dets.length - 1}`, fi: i, di: f.dets.length - 1, t: i / fps, x: q.at[0], y: q.at[1] }];
     });
     return { name, team: q.team ?? 'a', label: q.label === undefined ? k + 1 : q.label, pts, sx: pts.map((p) => p.x), sy: pts.map((p) => p.y), start: 0, end: pts.at(-1).t };
   });
@@ -109,6 +110,18 @@ test('two players standing together could both have thrown it; the shooting post
     const [s] = play({ people: { ...PAIR, [who]: { ...PAIR[who], shot: { 9: 0.8 } } }, balls: [fromPair(3.1)] });
     assert.deepEqual([s.who, s.sure], [who, true]);
   }
+});
+
+test('a player who was hidden for a moment while throwing is found too', () => {
+  const by = (gone) => play({ people: { ...FIVE, A: { ...FIVE.A, gone } }, balls: [thrown([4, 6], 3.1, 1.1, { hold: 0 })] }).map((s) => [s.who, s.sure, Math.abs(s.t - 3.1) < 0.2]);
+  assert.deepEqual(by([9]), [['A', true, true]]);
+  assert.deepEqual(by([9, 10]), [['A', true, true]]);
+  assert.deepEqual(by([8, 9]), [['A', true, true]]);
+});
+
+test('a player who was away for longer did not throw it', () => {
+  const gone = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+  assert.deepEqual(play({ people: { A: { ...FIVE.A, gone } }, balls: [thrown([4, 6], 3.1, 1.1, { hold: 0 })] }), []);
 });
 
 test('two pieces of the same player do not make the shooter unsure', () => {
