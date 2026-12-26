@@ -6,16 +6,15 @@
 //
 // 手動で直した内容（edits）は「どの時刻のどの人か」(キー "枚目:何人目") に記録するので、
 // 位置合わせを直して計算し直しても消えない。
+import { comeBack } from './comeBack.js';
 import { linkPlayers } from './link.js';
+import { fixNumber, renumber } from './numberFix.js';
 
 const TEAM_SIZE = 5; // コートに出るのは1チーム5人まで
 const UNSURE = 0.5; // チームのはっきり度がこれより小さい人は、色で決めきれていない（目で付けた正解では、0.75以上の人に間違いはなかった）
 const BOARD_MARGIN = 0.4; // 作戦盤に出すのは、コートの線からこの距離（m）の内側にいるとき
 const insideCourt = (x, y, m = BOARD_MARGIN) => x >= -m && x <= 15 + m && y >= -m && y <= 14 + m;
 const HOLD_GAP_SEC = 1.0; // 見失っている間も作戦盤にマーカーを残すのは、この時間までの途切れ
-// 見失った人がまた見つかったとき、だれの番号に戻すか：前にその番号だった人が、ゆっくり来られて、いなくなったばかりであるほど選ぶ
-const COME_BACK = 3; // これより速く（m/秒）動かないと来られないなら、別の人とみて、まだ使っていない番号にする
-const GONE_SEC = 30; // 何秒もいなかった番号は、だんだん選びにくくする
 const ENTERED = 0.1; // 見えていた間のこの割合より長くコートの中にいた人だけを、選手とみて番号を付ける（外で待っていて、線を少し踏んだだけの人には付けない）
 const MIN_SHOW_SEC = 0.6; // これより短くしか見つからなかった人は、見間違いとして出さない
 // コートの端（線から edge m 以内）か外で、見えていた時間（合わせて sec 秒以上）のうち share より長く、within m の中から動かない人は、見物の人や係とみる
@@ -136,7 +135,7 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
   const dt = 1 / fps;
 
   // ---------- 1. 同じ人どうしのつながりに、手直しを重ねる ----------
-  const { tracks, swapPoint } = linkPlayers(result, calibration, teams, quick);
+  const { tracks, swapRange } = linkPlayers(result, calibration, teams, quick);
   const chains = [], told = new Set([...(teams.a || []), ...(teams.b || [])].map(({ at }) => at)); // told：チームの色を登録した本人の枠
   for (const { pts: found, team, clear } of joinByHand(tracks, edits)) {
     const pts = [];
@@ -188,12 +187,10 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
     for (const c of list) {
       if (c.label != null) continue;
       const busy = (n, margin) => list.some((o) => o !== c && o.label === n && o.start <= c.end + margin && o.end >= c.start - margin);
-      // 前にその番号だった人では、なさそうな度合い（まだ使っていない番号は1）
+      // 前にその番号だった人では、なさそうな度合い（まだ使っていない番号は1）。いなくなったばかりの、近くにいた人の番号を選ぶ
       const doubt = (n) => {
         const before = list.filter((o) => o.label === n && o.end < c.start).sort((p, q) => q.end - p.end)[0];
-        if (!before) return 1;
-        const a = before.pts[before.pts.length - 1], b = c.pts[0], gap = b.t - a.t;
-        return Math.hypot(b.x - a.x, b.y - a.y) / gap / COME_BACK + Math.min(gap / GONE_SEC, 0.9);
+        return before ? comeBack(before.pts[before.pts.length - 1], c.pts[0]) : 1;
       };
       // 同じ番号が続けて別の人に付くと紛らわしいので、0.5秒あける。それで空きがなければ、あけずに使い回す
       const free = (margin) => [1, 2, 3, 4, 5].filter((n) => !busy(n, margin)).sort((p, q) => doubt(p) - doubt(q) || p - q)[0];
@@ -243,30 +240,18 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
       const c = keyToChain.get(`${fi}:${di}`);
       return c && visible(c) && c.label != null && c.team !== 'none' ? c.team + c.label : '';
     }).join(',')),
-    // 時刻 t より前に出ていた、同じチームのほかの番号（入れ替わりを直すときに選ぶ）。番号のない人（ずっとコートの外）は直せない
-    numbersBefore(chain, t) {
-      if (chain.label == null) return [];
-      const now = frameAt(t);
-      const list = sameTeam(chain).filter((c) => c.label !== chain.label && c.pts[0].fi < now);
-      return [...new Set(list.map((c) => c.label))].sort((a, b) => a - b);
+    // 時刻 t に見えている chain の人の番号を n に直す（番号が変わっていた間だけ）→ { from・to: 直す時刻（to が null なら、最後まで）, edits }
+    fixNumber(chain, n, t) {
+      const found = new Map(tracks.flatMap((c) => c.pts).map((p) => [p.key, p])), own = (list) => list.map((p) => found.get(p.key));
+      return fixNumber({
+        chain, n, now: frameAt(t), teammates: sameTeam(chain), sure: new Set(Object.keys(edits).filter((k) => edits[k].sure)),
+        swapRange: (X, Y, ...rest) => swapRange(own(X), own(Y), ...rest), frames: result.frames, fps,
+      });
     },
-    // 時刻 t に見えている chain の人が、重なる前は n 番だったとき：直前に重なった所から先だけ、2つの番号を入れ替える
-    // → { t: 入れ替える時刻, edits: [[枠, その枠に足す手直し], …] }
-    fixSwap(chain, n, t) {
-      const boxes = (label) => sameTeam(chain).filter((c) => c.label === label).flatMap((c) => c.pts).sort((a, b) => a.fi - b.fi);
-      const found = new Map(tracks.flatMap((c) => c.pts).map((p) => [p.key, p]));
-      const X = boxes(n), Y = boxes(chain.label);
-      const f = swapPoint(X.map((p) => found.get(p.key)), Y.map((p) => found.get(p.key)), frameAt(t));
-      const change = new Map();
-      for (const p of X) change.set(p.key, { team: chain.team, label: p.fi < f ? n : chain.label });
-      for (const p of Y) change.set(p.key, { team: chain.team, label: p.fi < f ? chain.label : n });
-      // f の直前の枠から、もう1人の f 以降の枠へ続くようにする
-      for (const [one, other] of [[X, Y], [Y, X]]) {
-        const last = one.filter((p) => p.fi < f).pop(), next = other.find((p) => p.fi >= f);
-        if (next) change.get(next.key).prev = last?.key ?? null;
-      }
-      return { t: result.frames[f].t, edits: [...change] };
-    },
+    // 時刻 t より前に、同じチームで n 番だった人がいるか
+    seenBefore: (chain, n, t) => sameTeam(chain).some((c) => c.label === n && c.pts[0].fi < frameAt(t)),
+    // chain の番号を、最初から最後まで n にする → edits
+    renumber: (chain, n) => renumber({ chain, n, teammates: sameTeam(chain) }),
     // その時刻の動画上の枠（解析した時刻の間は、前後の枠をなめらかにつなぐ）
     boxesAt(t) {
       const out = [];

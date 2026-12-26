@@ -4,7 +4,7 @@
 // そこで、動画を短い区切りに分けて、次の2つを試す。
 //   1. ある時刻で全員を前と後ろに切り、合計がいちばん小さくなる組み合わせにつなぎ直す（何人の入れ替わりでも、1回で決まる）
 //   2. わざと損な入れ替えを1つしてから、もう1つか2つ手を続けると、合わせて得になるものを探す（少しずつ違う時刻に入れ替わったとき）
-import { bestSwap, canReach, MAX_LOST_SEC, min3, swapAll, TEAM, Track } from './swaps.js';
+import { bestSwap, canReach, MAX_LOST_SEC, min3, seam, swapAll, TEAM, Track } from './swaps.js';
 
 const PART_SEC = 30; // 1つの区切りの長さ
 const AROUND_SEC = 3; // わざと入れ替えた時刻の前後で、続きの手を探す長さ
@@ -142,13 +142,6 @@ function exchange({ A, B, x, y, x2 = A.n, y2 = B.n }, s) {
   ].filter((pts) => pts.length).map((pts) => new Track(pts, s));
 }
 
-// H の先頭 i 個のあとに、T の j 個目から先をつないだときの、継ぎ目の点数
-function seam(H, i, T, j, s) {
-  const a = H.pts[i - 1], b = T.pts[j], next = T.pts[j + 1];
-  if (!b) return a ? s.end(a) : 0;
-  return (a ? s.link(H.pts[i - 2] || null, a, b) : s.start(b)) + (next ? s.link(a || null, b, next) : 0);
-}
-
 // A と B の「ここから先」を入れ替える手のうち、損が大きすぎないもの。続いているコマ（1回の出会い）ごとに、いちばんましな1つ
 function forcedSwaps(A, B, s, from, to) {
   const a = A.pts, b = B.pts, gap = Math.ceil(MAX_LOST_SEC * s.fps), out = [];
@@ -162,7 +155,7 @@ function forcedSwaps(A, B, s, from, to) {
     px = x; py = y;
     if (x > 0 && y < B.n && !canReach(a[x - 1], b[y])) continue;
     if (y > 0 && x < A.n && !canReach(b[y - 1], a[x])) continue;
-    let gain = seam(A, x, A, x, s) + seam(B, y, B, y, s) - seam(A, x, B, y, s) - seam(B, y, A, x, s);
+    let gain = seam(a, x, a, x, s) + seam(b, y, b, y, s) - seam(a, x, b, y, s) - seam(b, y, a, x, s);
     if (gain < -FORCED_MOVE) continue;
     const d = [0, 1, 2].map((k) => B.bad[k][B.n] - B.bad[k][y] - A.bad[k][A.n] + A.bad[k][x]); // 入れ替えると、A の色の食い違いがどれだけ増えるか
     gain += A.team + B.team - TEAM * (min3(...d.map((v, k) => A.bad[k][A.n] + v)) + min3(...d.map((v, k) => B.bad[k][B.n] - v)));

@@ -18,6 +18,13 @@ export function canReach(a, b) {
   return dt <= MAX_LOST_SEC && dx * dx + dy * dy <= r * r;
 }
 
+// H の先頭 i 個のあとに、T の j 個目から先をつないだときの、継ぎ目の点数
+export function seam(H, i, T, j, s) {
+  const a = H[i - 1], b = T[j], next = T[j + 1];
+  if (!b) return a ? s.end(a) : 0;
+  return (a ? s.link(H[i - 2] || null, a, b) : s.start(b)) + (next ? s.link(a || null, b, next) : 0);
+}
+
 // 1人分のつなぎ方。何度も足し直さずに済むよう、先頭からの累計を持っておく
 export class Track {
   constructor(pts, s) {

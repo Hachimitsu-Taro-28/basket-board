@@ -415,38 +415,54 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   const undoBtn = $('tr-undo');
   const hint = $('fix-hint'), usualHint = hint.textContent;
   const menu = $('fix-menu');
-  // 番号を選んで直すボタンは2つある：最初から最後まで変える・重なった所から先だけ直す
-  const menuAsk = $('fix-ask'), menuNums = $('fix-nums');
-  const numberTools = [
-    { btn: $('fix-num'), ask: '最初から最後まで、この番号になります', numbers: () => Array.from({ length: 12 }, (_, i) => i + 1), choose: setLabel },
-    { btn: $('fix-swap'), ask: '重なる前は、何番の選手でしたか？', numbers: () => state.tracking.numbersBefore(state.selected, video.currentTime), choose: fixSwap },
-  ];
-  // 押したボタンのすぐ下に番号を出す（tool が null か、もう出ていれば閉じる）
-  function askNumber(tool) {
-    const open = tool && !tool.btn.classList.contains('on');
-    numberTools.forEach((o) => o.btn.classList.toggle('on', !!open && o === tool));
+  // 「番号を直す」：正しい番号を選ぶ → どの場面を直すかを選ぶ
+  const numBtn = $('fix-num'), menuAsk = $('fix-ask'), menuNums = $('fix-nums');
+  function askNumber(open) {
+    numBtn.classList.toggle('on', open);
     menuAsk.hidden = menuNums.hidden = !open;
     if (!open) return;
-    menuAsk.textContent = tool.ask;
-    menuNums.classList.toggle('few', tool.btn.id === 'fix-swap');
-    menuNums.replaceChildren(...tool.numbers().map((n) => {
+    const { label } = state.selected;
+    showChoices('正しい番号は？', Array.from({ length: 12 }, (_, i) => i + 1).map((n) => ({ text: String(n), on: n === label, choose: () => askRange(n) })));
+  }
+  function askRange(n) {
+    const c = state.selected, team = TEAM_NAME[c.team];
+    if (c.label == null) { fixAll(n); return; } // まだ番号のない人は、いつでも最初から最後まで
+    const part = state.tracking.fixNumber(c, n, video.currentTime);
+    if (n === c.label) { fixPart(n, part); return; }
+    const some = { text: `${spanText(part)}だけ`, small: 'ほかの場面はそのまま', choose: () => fixPart(n, part) };
+    const all = { text: '最初から最後まで', small: `${team}${c.label} をぜんぶ ${team}${n} に`, choose: () => fixAll(n) };
+    // まだだれも使っていない番号なら、背番号に合わせるなど、ぜんぶ変えたいことが多い
+    const list = state.tracking.seenBefore(c, n, video.currentTime) ? [some, all] : [all, some];
+    showChoices(`どの場面を ${team}${n} にしますか？`, list, true);
+  }
+  // 直す場面の時刻（to が null なら、最後まで）
+  function spanText({ from, to }) {
+    const a = fmtDuration(from), b = to === null ? null : fmtDuration(to);
+    return b === null ? `${a} から先` : a === b ? `${a} のところ` : `${a} 〜 ${b} `;
+  }
+  // 押したボタンのすぐ下に、選ぶボタンを並べる
+  function showChoices(ask, list, range = false) {
+    menuAsk.textContent = ask;
+    menuNums.classList.toggle('range', range);
+    menuNums.replaceChildren(...list.map(({ text, small, on, choose }) => {
       const b = document.createElement('button');
-      b.className = `btn${n === state.selected.label ? ' on' : ''}`;
-      b.textContent = String(n);
-      b.addEventListener('click', () => { tool.choose(n); closeMenu(); });
+      b.className = `btn${on ? ' on' : ''}`;
+      b.textContent = text;
+      if (small) b.append(Object.assign(document.createElement('small'), { textContent: small }));
+      b.addEventListener('click', choose);
       return b;
     }));
-    tool.btn.closest('.fix-row').after(menuAsk, menuNums);
+    numBtn.closest('.fix-row').after(menuAsk, menuNums);
     placeMenu(parseFloat(menu.style.left), parseFloat(menu.style.top)); // 縦に伸びた分が、画面の下にはみ出さないように
   }
-  numberTools.forEach((tool) => tool.btn.addEventListener('click', () => askNumber(tool)));
+  numBtn.addEventListener('click', () => askNumber(!numBtn.classList.contains('on')));
 
   let lastOpen = -1e9;
   function openMenu(chain, clientX, clientY) {
     lastOpen = performance.now();
     state.selected = chain;
     state.done = '';
-    askNumber(null);
+    askNumber(false);
     menu.hidden = false;
     renderTools();
     // 指で隠れないよう、タップした場所の横に出す
@@ -487,8 +503,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     $('fix-b').classList.toggle('on', c.team === 'b');
     $('fix-a').textContent = c.team === 'a' ? '赤チーム ✓' : '赤チーム';
     $('fix-b').textContent = c.team === 'b' ? '青チーム ✓' : '青チーム';
-    $('fix-num').disabled = !isPlayer;
-    $('fix-swap').disabled = !isPlayer || !state.tracking.numbersBefore(c, video.currentTime).length;
+    numBtn.disabled = !isPlayer;
     $('fix-ball-row').hidden = !state.possession || !isPlayer;
     const has = state.possession?.holderAt(video.currentTime) === c;
     $('fix-ball').classList.toggle('on', has);
@@ -522,26 +537,30 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     // チームを変えた選手は、新しいチームで空いている番号を付け直す
     edit(() => forChain(c, () => ({ team, label: undefined })), c);
   }
-  function setLabel(n) {
-    const c = state.selected;
-    if (!c) return;
-    // 同じ時間にその番号の人がほかにいれば、2人の番号を交換する
-    const others = state.tracking.chains.filter((o) => o !== c && o.team === c.team && o.label === n && o.start <= c.end + 0.5 && o.end >= c.start - 0.5);
-    const old = c.label ?? undefined;
-    edit(() => {
-      for (const o of others) forChain(o, () => ({ label: old }));
-      forChain(c, () => ({ label: n }));
-    }, c);
+  // 選んだ選手の番号を、番号が変わっていた間だけ n に直す（n がいまの番号なら、合っていることを覚えておく）
+  function fixPart(n, part) {
+    const { team, label } = state.selected, name = TEAM_NAME[team];
+    addEdits(part.edits);
+    state.done = n === label ? `ここは ${name}${n} で合っていると覚えました`
+      : `${spanText(part)}${part.to === null ? 'の' : 'だけ、'}${name}${label} を ${name}${n} に直しました`;
+    closeMenu();
   }
-
-  // 選んだ選手は、重なる前は n 番だったことにする（直前に重なった所から先だけ、2人の番号が入れ替わる）
-  function fixSwap(n) {
-    const c = state.selected;
-    if (!c) return;
-    const { t, edits } = state.tracking.fixSwap(c, n, video.currentTime);
-    edit(() => { for (const [key, e] of edits) state.edits[key] = { ...(state.edits[key] || {}), ...e }; });
-    const team = TEAM_NAME[c.team];
-    state.done = `${fmtDuration(t)}から先の ${team}${c.label} と ${team}${n} を入れ替えました`;
+  // 最初から最後まで n にする（n の人がいれば、番号を入れ替える）
+  function fixAll(n) {
+    const { team, label } = state.selected, name = TEAM_NAME[team], used = state.tracking.chains.some((c) => c.team === team && c.label === n);
+    addEdits(state.tracking.renumber(state.selected, n));
+    state.done = label == null ? `${name}${n} にしました`
+      : used ? `最初から最後まで、${name}${label} と ${name}${n} を入れ替えました` : `最初から最後まで、${name}${label} を ${name}${n} にしました`;
+    closeMenu();
+  }
+  function addEdits(list) {
+    edit(() => {
+      for (const [key, more] of list) {
+        const e = { ...(state.edits[key] || {}), ...more };
+        if (e.label === undefined) delete e.label;
+        state.edits[key] = e;
+      }
+    });
   }
 
   // いまの時刻に、選んだ選手がボールを持っていることにする。もう持っている選手なら、持っていないことにする

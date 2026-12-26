@@ -13,7 +13,7 @@
 // 手直しはここでは使わない。1人直しただけで、ほかの人の印まで変わらないようにするため。
 import { packPalette, paletteSim } from './colors.js';
 import { regroup } from './regroup.js';
-import { canReach, improve, MAX_LOST_SEC, min3, TEAM } from './swaps.js';
+import { canReach, improve, MAX_LOST_SEC, min3, seam, TEAM, Track } from './swaps.js';
 
 // ---------- 点数の重み（正解を目で付けた中継の動画と、固定カメラの動画で決めた） ----------
 const STAND = 0.25; // 止まっていても位置がずれて見える幅（m）
@@ -31,6 +31,8 @@ const LOOK = [ // 見た目が違う2つの枠を同じ人とする（1組ごと
   { weight: 0.95, sec: 1.5 }, // すぐ前後の見た目。同じ場所・同じ明るさで比べられるので、1組を重く見る
   { weight: 0.035, sec: 40 }, // 長い間の見た目。1組は軽くても、たくさん集まると確かになる（混み合いで服が見えない間も越えられる）
 ];
+const MOST_CUTS = 60; // 手直しで調べる、入れ替わりの始まりと終わりの候補の数
+const SMOOTH = 4; // 元に戻ったとみるのは、そこで入れ替わっても動きの損がこれより小さい所だけ
 const NEAR_NOW = 1; // 手直しで入れ替える所を探すとき、いまから離れる（1秒ごと）
 
 const LEARN_SEC = 7; // 見た目で見分けられるかは、この時間の中の枠どうしで調べる（長いと、入れ替わったままの所が混ざりやすい）
@@ -48,7 +50,7 @@ let memo = null; // 手直しのたびにつなぎ直さないよう、前の答
 
 // → {
 //   tracks: [{ pts: [{ fi, di, key, t, x, y, box }], team: 'a' | 'b' | 'ref' | 'none', clear: チームのはっきり度 }],
-//   swapPoint: 手直しで、2人をどこから先で入れ替えるかを選ぶ（下の swapPoint）
+//   swapRange: 手直しで、2人の番号がどこからどこまで入れ替わっていたかを探す（下の swapRange）
 // }
 // quick：5 を省く（チームの色の登録中など、すぐに見せたいとき。長い動画の 5 には数秒かかる）
 export function linkPlayers(result, calibration, teams, quick = false) {
@@ -56,7 +58,7 @@ export function linkPlayers(result, calibration, teams, quick = false) {
   const sign = JSON.stringify([teams, people.map((list) => list.map((d) => [d.x, d.y]))]);
   if (memo?.result !== result || memo.sign !== sign || (memo.quick && !quick)) {
     const s = scoring(result, people);
-    memo = { result, sign, quick, tracks: link(people, teams, s, quick), swapPoint: (X, Y, now) => swapPoint(X, Y, now, s) };
+    memo = { result, sign, quick, tracks: link(people, teams, s, quick), swapRange: (...args) => swapRange(...args, s) };
   }
   return memo;
 }
@@ -253,25 +255,36 @@ function scoring({ frames, fps }, people) {
 }
 
 // ---------- 手直し ----------
-// X と Y（2人の枠を時刻順に並べたもの。tracks の中の枠）を、now コマ目までのどこから先で入れ替えると、いちばん自然につながるか
-function swapPoint(X, Y, now, s) {
-  // H の先頭 i 個のあとに、T の j 個目から先をつないだときの、継ぎ目の点数
-  const seam = (H, i, T, j) => {
+// X と Y（2人の枠を時刻順に並べたもの。tracks の中の枠）が、now コマ目には入れ替わっていたとき、どこからどこまで入れ替わっていたとみるのが、いちばん自然か。
+// from：これより前からではない、until：このコマの前までに元へ戻っていた（null なら、戻っていないこともある）
+// → { f, g }（f コマ目から g コマ目の前まで。g が null なら、最後まで）
+function swapRange(X, Y, from, now, until, s) {
+  const joint = (H, i, T, j) => {
     const a = H[i - 1], b = T[j];
-    if (!a || !b) return a ? s.end(a) : b ? s.start(b) : 0;
-    const next = T[j + 1] ? s.link(a, b, T[j + 1]) : 0;
-    return canReach(a, b) ? s.link(H[i - 2] || null, a, b) + next : s.end(a) + s.start(b) + next;
+    if (a && b && !canReach(a, b)) return seam(H, i, T, T.length, s) + seam(H, 0, T, j, s);
+    return seam(H, i, T, j, s);
   };
-  let best = now, least = Infinity;
-  for (let f = now, x = X.length, y = Y.length; f > X[0].fi; f--) {
-    while (x > 0 && X[x - 1].fi >= f) x--;
-    while (y > 0 && Y[y - 1].fi >= f) y--;
-    if (y === Y.length) continue;
-    const worse = seam(X, x, Y, y) + seam(Y, y, X, x) - seam(X, x, X, x) - seam(Y, y, Y, y); // 入れ替えると、どれだけ不自然になるか
-    const cost = worse + (NEAR_NOW * (now - f)) / s.fps;
-    if (cost < least) { least = cost; best = f; }
+  // f0〜f1 コマ目の切れ目のうち、そこで入れ替わったとしても動きが不自然になりにくいもの。gain：動きの得（たいてい損なので、負の数）
+  const cutsIn = (f0, f1, far) => {
+    const list = [];
+    for (let f = f0, x = 0, y = 0; f <= f1; f++) {
+      while (x < X.length && X[x].fi < f) x++;
+      while (y < Y.length && Y[y].fi < f) y++;
+      if (x === X.length && y === Y.length) break;
+      list.push({ f, x, y, looked: false, gain: joint(X, x, X, x) + joint(Y, y, Y, y) - joint(X, x, Y, y) - joint(Y, y, X, x) - far(f) });
+    }
+    return list.sort((p, q) => q.gain - p.gain).slice(0, MOST_CUTS);
+  };
+  const starts = cutsIn(from, now, (f) => (NEAR_NOW * (now - f)) / s.fps), ends = cutsIn(now + 1, until ?? s.frames - 1, () => 0).filter((w) => until !== null || w.gain > -SMOOTH);
+  const A = X.length && new Track(X, s), B = new Track(Y, s);
+  let best = null, most = -Infinity;
+  for (const u of starts) {
+    for (const w of until === null ? [null, ...ends] : ends) {
+      const gain = u.gain + (w ? w.gain : 0) + (A && s.look ? s.look.gain(A, B, u, w) : 0);
+      if (gain > most + 0.01) { most = gain; best = { f: u.f, g: w ? w.f : null }; }
+    }
   }
-  return best;
+  return best ?? { f: now, g: until };
 }
 
 // ---------- 1. 最初の答え ----------
