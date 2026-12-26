@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { calibration, person, project, RIM } from './camera.js';
-import { SMALL, chooseRim, courtCamera, createChooser, guessRim, motion, netSway, shrink, smallArea, watchRim, zoomArea } from '../src/rimWatch.js';
+import { SMALL, chooseRim, courtCamera, createChooser, followRing, guessRim, motion, netSway, shrink, smallArea, watchRim, zoomArea } from '../src/rimWatch.js';
 
 const close = (a, b, eps, what = '') => assert.ok(Math.abs(a - b) <= eps, `${what} ${a} ≠ ${b}`);
 const M = SMALL / 3.2; // 小さい絵の1m
@@ -65,6 +65,38 @@ test('near the edge of the video the enlarged picture is moved inside', () => {
   assert.deepEqual(zoomArea({ x: 60, y: 40 }, 50, 1280, 720), { x: 0, y: 0, size: 250 });
   assert.deepEqual(zoomArea({ x: 1270, y: 700 }, 50, 1280, 720), { x: 1030, y: 470, size: 250 });
   assert.deepEqual(zoomArea({ x: 100, y: 100 }, 50, 200, 200), { x: 0, y: 0, size: 250 }); // 動画のほうが小さい
+});
+
+// ---------- リングを追いかける ----------
+// 1mが小さい絵と同じ画素数の動画で、カメラが横へ動いた量 cam（コマごと）と、AIがリングを見た所のずれ off（null は見えない）
+// → コマごとの、リングとみた場所（カメラが動いていない時の場所からの差）
+function followed(cams, offs) {
+  const follow = followRing({ x: 300, y: 200 }, M);
+  return cams.map((cam, i) => {
+    const rims = offs[i] == null ? [] : [{ x: 300 + cam + offs[i], y: 200, score: 0.5 }];
+    return follow(rims, (at) => pic(() => null, at.x - 300 - cam)).rim.x - 300;
+  });
+}
+
+test('a ring seen a little aside for a moment (a ball in front of it) does not move the place', () => {
+  assert.deepEqual(followed([0, 0, 0, 0, 0], [0, 0, 7, 0, 0]), [0, 0, 0, 0, 0]);
+  assert.deepEqual(followed([0, 0, 0, 0, 0], [0, 7, 7, 0, 0]), [0, 0, 0, 0, 0]);
+});
+
+test('when the camera moves, the ring is followed at once', () => {
+  assert.deepEqual(followed([0, 0, 12, 12, 30], [0, 0, 0, 0, 0]), [0, 0, 12, 12, 30]);
+  assert.deepEqual(followed([0, 0, 12, 12], [0, 0, null, 0]), [0, 0, 0, 12]); // 見えないあいだは、そのまま
+});
+
+test('a slow drift of the camera is followed after a while, too', () => {
+  const cams = Array.from({ length: 24 }, (_, i) => i);
+  followed(cams, cams.map(() => 0)).forEach((x, i) => close(x, cams[i], 8, `${i}`));
+});
+
+test('the picture around the ring comes with its place', () => {
+  const follow = followRing({ x: 300, y: 200 }, M), at = [];
+  const { rim, small } = follow([], (p) => { at.push(p.x); return pic(); });
+  assert.deepEqual([rim, at, small.length], [{ x: 300, y: 200 }, [300], SMALL * SMALL * 3]);
 });
 
 // ---------- 動きのあったコマ ----------

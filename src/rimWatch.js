@@ -92,7 +92,7 @@ SHIFTS.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
 
 const level = (p) => FIXED.reduce((sum, i) => sum + p[i] + p[i + 1] + p[i + 2], 0) / (3 * FIXED.length);
 
-// b を何画素ずらすと a に重なるか（→ 並びの中での、ずれの数）
+// b を何画素ずらすと a にいちばん重なるか → { move: 並びの中での、ずれの数, least: そのときの違いの合計 }
 function bestShift(a, b) {
   const light = level(a) - level(b); // 全体の明るさの違いは、ずれとみない
   let best = 0, least = Infinity;
@@ -105,7 +105,36 @@ function bestShift(a, b) {
     }
     if (sum < least) { least = sum; best = move; }
   }
-  return best;
+  return { move: best, least };
+}
+
+// ---------- リングを追いかける ----------
+// ボールがリングに重なると、AIは少しずれた所にリングを見る。カメラが動いていないのに付いていくと、絵がずれてネットが揺れたように見えてしまう。
+// そこで、違う所に見えたときは、前のコマの絵と比べて、カメラが本当に動いたときだけ付いていく。
+// ゆっくり動いたときは絵の違いが小さくて分からないので、続けて同じ所に見えたときも付いていく
+const RIM_MOVED = 0.1; // m。これより離れて見えたら、違う所とみる
+const SAME_PLACE = 3; // 続けてこの回数見えたら、付いていく
+
+// start：リングの場所、m：1mの長さ（px） → コマごとに呼ぶ (rims, picture) => { rim, small }
+// rims：そのコマに見えたリング、picture(rim)：リングが rim にあるとしたときの、まわりの小さい絵
+export function followRing(start, m) {
+  let rim = start, before = null, aside = [];
+  const far = (p, q) => Math.hypot(p.x - q.x, p.y - q.y) > RIM_MOVED * m;
+  return (rims, picture) => {
+    let small = picture(rim);
+    const seen = chooseRim(rims, rim, m);
+    if (seen && far(seen, rim)) {
+      aside = [...aside.filter((p) => !far(p, seen)), seen];
+      const there = picture(seen);
+      if (aside.length >= SAME_PLACE || (before && bestShift(there, before).least < bestShift(small, before).least)) {
+        rim = { x: seen.x, y: seen.y };
+        small = there;
+        aside = [];
+      }
+    } else if (seen) aside = [];
+    if (seen || !before) before = small; // 見えなかったコマのあいだに動いたかもしれないので、見えたコマの絵を残しておく
+    return { rim, small };
+  };
 }
 
 // ---------- 動き ----------
@@ -113,7 +142,7 @@ function bestShift(a, b) {
 // 明るさのように、まわり全体が変わった分は引く
 const BALL_PX = Math.round(0.2 * PX) / 2, AROUND_PX = Math.round(0.6 * PX) / 2;
 export function motion(prev, cur, next) {
-  const others = [prev, next].filter(Boolean).map((o) => ({ o, move: bestShift(cur, o) }));
+  const others = [prev, next].filter(Boolean).map((o) => ({ o, move: bestShift(cur, o).move }));
   if (!others.length) return 0;
   const from = SHIFT, to = N - SHIFT; // 端は、ずらすと相手の絵の外に出るので見ない
   const row = N + 1, sum = new Int32Array(row * row); // 左上からの合計（四角の中の平均をすぐに出すため）
@@ -155,7 +184,7 @@ const BALL_R = 0.2 * PX, MIN_BALL = 0.25;
 // ネットの場所のうち、1秒前（before）とも1秒後（after）とも変わった所の割合（0〜1）
 // balls：そのあたりに見えたボール [x, y, 自信]（リングからの m）。ボールの写った所は除く
 export function netSway(cur, before, after, balls) {
-  const others = [before, after].map((o) => ({ o, move: bestShift(cur, o) }));
+  const others = [before, after].map((o) => ({ o, move: bestShift(cur, o).move }));
   const round = balls.filter((b) => b[2] >= MIN_BALL).map(([x, y]) => [CX + x * PX, CY + y * PX]);
   let all = 0, left = 0, moved = 0;
   for (let y = NET.y0; y < NET.y1; y++) {

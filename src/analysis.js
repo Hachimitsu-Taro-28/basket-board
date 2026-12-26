@@ -4,7 +4,7 @@
 // 位置合わせを使って計算するので、あとから位置合わせを直しても解析し直さなくてよい。
 
 import { torsoColor, shortsColor, torsoPalette, shortsPalette } from './colors.js';
-import { SMALL, chooseRim, courtCamera, guessRim, shrink, smallArea, watchRim, zoomArea } from './rimWatch.js';
+import { SMALL, chooseRim, courtCamera, followRing, guessRim, shrink, smallArea, watchRim, zoomArea } from './rimWatch.js';
 
 export const COURT_MARGIN = 0.7; // コートの外側この距離（m）までは「コートの中の人」とみなす
 
@@ -57,7 +57,6 @@ const LOOKS = [0.5, 0.1, 0.9, 0.3, 0.7]; // リングを探すのに見る所（
 const SEARCH_M = 6; // m。全体の絵でリングが見つからないとき、見当を付けた所のまわりをこの大きさで拡大して探す
 const RIM_REACH = 2; // m。見当を付けた所から、この距離までに見えたリングを使う
 const SAME_RIM = 0.5, ENOUGH = 3; // この距離（m）の中に、この回数見つかれば、そこに決める
-const RIM_MOVED = 0.1; // m。リングがこれより動いて見えたら、カメラが動いたとみて付いていく
 const BALL_SIZE = [0.12, 0.5]; // m。拡大した絵で、ボールとみなす大きさ
 const LOOK_PX = 640; // AIに見せる絵の大きさ
 
@@ -108,23 +107,24 @@ async function findRim({ v, detector, calibration, detectAll, shouldStop }) {
 }
 
 // リングのまわりを、解析の間ずっと見張る。add は、AIの結果を入れたコマ frame と、そのコマに見えたリング rims を渡す
-function followRim({ v, detector, fps, start }) {
-  const { m } = start;
-  const small = newCanvas(SMALL, SMALL, { willReadFrequently: true });
+function watchRing({ v, detector, fps, start }) {
+  const { m } = start, follow = followRing(start, m);
+  const ctx = newCanvas(SMALL, SMALL, { willReadFrequently: true });
+  const picture = (rim) => {
+    drawSquare(ctx, v, smallArea(rim, m));
+    return shrink(ctx.getImageData(0, 0, SMALL, SMALL).data);
+  };
   const zooms = [newCanvas(LOOK_PX, LOOK_PX), newCanvas(LOOK_PX, LOOK_PX)]; // もう一度見せるかは1枚あとに決まるので、2枚を交互に使う
   const watch = watchRim({ fps });
-  let rim = start, count = 0;
+  let count = 0;
   return {
     async add(frame, rims) {
-      const seen = chooseRim(rims, rim, m);
-      if (seen && Math.hypot(seen.x - rim.x, seen.y - rim.y) > RIM_MOVED * m) rim = { x: seen.x, y: seen.y };
+      const { rim, small } = follow(rims, picture);
       if (rim !== start) frame.rim = [Math.round(rim.x), Math.round(rim.y)];
-      drawSquare(small, v, smallArea(rim, m));
       const zoom = zooms[count++ % 2], area = zoomArea(rim, m, v.videoWidth, v.videoHeight);
       drawSquare(zoom, v, area);
       await watch.add({
-        frame, rim, m,
-        small: shrink(small.getImageData(0, 0, SMALL, SMALL).data),
+        frame, rim, m, small,
         look: async () => (await detectSquare(detector, zoom, area)).balls
           .filter((b) => b.w > BALL_SIZE[0] * m && b.w < BALL_SIZE[1] * m)
           .map((b) => [Math.round(b.x), Math.round(b.y), round2(b.score)]),
@@ -166,7 +166,7 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
       v, detector, calibration, shouldStop,
       detectAll: async () => { const { people, rims } = await detect(); return { people: people.map(boxOf), rims: rimsOf(rims) }; },
     }) : null;
-    const watch = ring && followRim({ v, detector, fps, start: ring });
+    const watch = ring && watchRing({ v, detector, fps, start: ring });
 
     const total = Math.floor(duration * fps) + 1;
     const frames = [];
