@@ -54,7 +54,9 @@
 | 時刻の棒に、攻撃を色で分けて出す | 試合の流れがひと目で分かる | 6分で33回だと、1回が15pxしかなく、指で押せない |
 | ターンオーバーは数だけにして、人は出さない | 作るものが少ない | 選手ごとのスタッツとしては足りない |
 
-## 出典（決まりの資料は、検索結果に出た範囲だけを見た。本文は、接続の制限で開けなかった）
+## 出典
+- 攻撃1回・ターンオーバー・スティールの決まり：JBA [スタッツマニュアル 2025年6月](https://www.japanbasketball.jp/wp-content/uploads/STATS_manual_20250601.pdf) の第3・9・10章。あとから本文を読み、上の決まりと同じなのを確かめた（攻めのリバウンドのあとは同じ攻撃の続き。スティールは、最初にはじいた人に付き、ボールが外へ出たら付かない）。
+- 次の3つは、検索結果に出た範囲だけを見た（本文は開けなかった）。
 - 攻撃1回あたりの得点：[Hudl](https://www.hudl.com/blog/points-per-possession-the-versatile-practical-barometer-for-effectiveness)。
 - スティール：[相手から取った・はじいた人に付く](https://videorulebook.nba.com/archive/steal-credited-to-defender-who-deflects-the-ball-away-from-opponent/)、[外へ出たときは付かない](https://videorulebook.nba.com/archive/steal-credited-to-defender-who-takes-ball-away-from-opponent)
 - ターンオーバー：シュートまで行けずに相手の攻撃になったプレー（[大学の研究](https://tokorozawa.w.waseda.jp/kg/doc/50_ronbun/2012/5011A082_abs.pdf)）
