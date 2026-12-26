@@ -118,6 +118,7 @@ test('a player who was hidden for a moment while throwing is found too', () => {
   assert.deepEqual(by([9]), [['A', true, true]]);
   assert.deepEqual(by([9, 10]), [['A', true, true]]);
   assert.deepEqual(by([8, 9]), [['A', true, true]]);
+  assert.deepEqual(by([5, 6, 7, 8, 9, 10]), [['A', true, true]]); // 2秒あまり、ほかの選手のうしろにいた
 });
 
 test('a player who was away for longer did not throw it', () => {
