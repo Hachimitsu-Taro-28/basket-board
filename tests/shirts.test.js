@@ -87,6 +87,19 @@ test('two teammates who meet and turn back keep their own numbers when their shi
   assert.equal(label(unread, 30, 0), label(unread, 5, 1)); // 背番号がなければ、すれ違ったとみるのが自然
 });
 
+test('numbers read long before and long after a meeting still tell the two apart', () => {
+  // 7番と8番が近づいて、重なり、来た方へ戻る。番号が読めるのは、離れているときの数コマだけ
+  const frames = Array.from({ length: 81 }, (_, i) => {
+    const gap = Math.min(20, Math.abs(i - 40)) * 25, clear = i % 6 === 0 && Math.abs(i - 40) > 21;
+    const dets = [box(740 - gap, RED, clear && 7), box(760 + gap, RED, clear && 8), box(1400, BLUE)];
+    if (i === 40) dets.splice(1, 1);
+    return { t: i / 3, dets };
+  });
+  const tr = buildTracks({ fps: 3, frames }, calibration, teams, {});
+  assert.equal(label(tr, 78, 0), label(tr, 2, 0));
+  assert.equal(label(tr, 78, 1), label(tr, 2, 1));
+});
+
 test('a player who comes back after a long absence takes the same number as before when the shirt is the same', () => {
   // 7番と8番が同じころに出ていき、反対の順に、遠い所から戻る
   const frames = Array.from({ length: 90 }, (_, i) => {
