@@ -371,7 +371,7 @@ progress { width: 100%; height: 14px; }
 }
 .scene-buttons { display: flex; gap: 8px; }
 .seek-wrap { flex: 1; position: relative; display: flex; align-items: center; min-width: 0; }
-#seek { flex: 1; height: 44px; margin: 0; position: relative; z-index: 1; background: transparent; }
+#seek { flex: 1; min-width: 0; height: 44px; margin: 0; position: relative; z-index: 1; background: transparent; }
 /* 場面の分析で選んだ範囲（シークバーの後ろに色を付ける） */
 #seek-range {
   position: absolute; top: 50%; height: 18px; transform: translateY(-50%);
@@ -493,8 +493,9 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
 .shot-row .seg button { flex: 1 0 auto; padding: 0 11px; }
 .shot-title { flex: 1; min-width: 0; text-align: center; line-height: 1.25; white-space: nowrap; }
 .shot-title b + b:not(:empty) { margin-left: 14px; }
-.shot-title small { display: block; font-size: 13px; color: var(--sub); }
-#shot-score:not(:empty) { margin-left: 12px; font-weight: 700; }
+.shot-title small { display: block; font-size: 13px; color: var(--sub); white-space: normal; }
+.shot-title small > span:not(:empty) { display: inline-block; margin: 0 6px; white-space: nowrap; } /* 入りきらない幅では、点を次の行へ */
+#shot-score { font-weight: 700; }
 :is(.shot-title, .shot-credit) .team-a { color: var(--team-a); }
 :is(.shot-title, .shot-credit) .team-b { color: var(--team-b); }
 #shot-lost { margin: 0; line-height: 48px; font-size: 16px; font-weight: 600; text-align: center; }
@@ -526,7 +527,7 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
 @media (orientation: landscape) and (max-width: 1060px) {
   #shot-table { font-size: 13px; }
   #shot-table th { font-size: 11px; }
-  .shot-row .btn { padding: 0 8px; }
+  :is(.shot-row, .shot-foot) .btn, .scene-tools .seg button, #scene-list-open { padding: 0 8px; }
 }
 
 /* 幅のせまい画面（iPadで2つのアプリを並べたときなど） */
@@ -540,4 +541,14 @@ table.stats td.empty-note { text-align: left; color: var(--sub); white-space: no
 @media (max-width: 760px), (orientation: portrait) {
   .player { flex-wrap: wrap; }
   .scene-buttons { order: 1; width: 100%; justify-content: center; }
+}
+/* スマホの幅では、1画面に収めず、縦に動かして見る */
+@media (max-width: 480px) {
+  main { display: block; overflow-y: auto; }
+  .video-box { flex: none; aspect-ratio: 16 / 9; }
+  .court-pane { padding: 10px 0; }
+  #court { flex: none; height: auto; }
+  .shot-foot { flex-wrap: wrap; justify-content: flex-end; }
+  #shot-note { flex-basis: 100%; }
+  .shot-title { order: -1; flex-basis: 100%; }
 }
