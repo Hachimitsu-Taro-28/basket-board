@@ -2,7 +2,8 @@
 //
 // AIは「打つ姿」をほとんど見落とすが、空中のボールはよく見える。そこで、ボールがリングのそばに来た時から時間をさかのぼり、
 // 「この人がこの時に放したら、ボールはこう飛ぶはず」という道すじが、見えたボールにいちばん合う人を探す。
-// 飛び方だけでは決まらないことも多いので、ボールの持ち主と、試合の流れ（どちらのチームの攻撃か）も合わせて見る。
+// 飛び方だけでは決まらないことも多いので、ボールの持ち主と、どちらのチームの攻撃か（試合の流れと、選手の並び方）も合わせて見る。
+import { attackSide } from './attack.js';
 import { buildPossession } from './possession.js';
 import { NET_HIDDEN, RIM, courtCamera } from './rimWatch.js';
 import { distToRim, longest, shortest, zoneAt } from './shots.js';
@@ -34,7 +35,7 @@ const ON_PATH = 0.6; // m。道すじからこれより離れたボールは、�
 // 手がかりの重み：打つ姿勢・持つ姿・手元のボール・直前まで持っていそうだったか（possession.js の likely）・試合の流れ（gameFlow）
 const HINT = { shot: 1, have: 0.3, hand: 0.5, holder: 0.2, flow: 0.3 };
 const LEAST = { holder: -1, flow: -2.5 }; // 持ち主と流れは、これより悪くはみない（ボールの飛び方がはっきり合う人を、くつがえさないように）
-const SURE = 0.15; // 2番目の人との差がこれより小さければ、打った人に自信がない
+const SURE = { best: 0.4, lead: 0.18 }; // いちばん合う人の点と、2番目の人との差。どちらかがこれより小さければ、打った人に自信がない
 
 const NET_MADE = 0.08, NET_MISS = 0.05; // ネットの揺れ：これ以上なら入った、これより小さければ外れ（間は分からない）
 const BALL_IN_NET = 0.35; // ネットの所のボールは、この自信以上のものだけを数える（AIがネットをボールと見間違えることがあるため）
@@ -66,10 +67,11 @@ export function findShots(result, tracking, calibration, edits = {}) {
   const netWorks = found.filter((s) => s.net.sway >= NET_SWUNG).length >= CLEAR_NETS;
   for (const s of found) s.made = wentIn(s.net, netWorks);
 
-  const flow = gameFlow(found, view.possession.runs);
+  const side = attackSide(result, tracking);
+  const flow = gameFlow(found, view.possession.runs, (t) => side[Math.min(side.length - 1, Math.round(t * result.fps))]);
   return found.map(({ id, throwers }, n) => {
     const [best, second] = throwers.map((p) => ({ ...p, score: p.score + HINT.flow * Math.max(LEAST.flow, flow[n][p.chain.team]) })).sort((p, q) => q.score - p.score);
-    return { id, t: best.t, hit: best.hit, by: best.key, made: wentIn(netAt(view, best.hit), netWorks), sure: best.score - (second?.score ?? 0) >= SURE };
+    return { id, t: best.t, hit: best.hit, by: best.key, made: wentIn(netAt(view, best.hit), netWorks), sure: best.score >= SURE.best && best.score - (second?.score ?? 0) >= SURE.lead };
   });
 }
 
@@ -270,10 +272,12 @@ const RIGHT_AWAY = 2, RIGHT_AWAY_SEC = 4; // 外れてこの時間（秒）の�
 const FREE_THROW = 1; // フリースローを、直前に打ったのとは別のチームが打つ
 const HELD = { firm: 1, weak: 0.4, perSec: 0.35, most: 2.5 }; // 持っていた人のチームが攻めていることの、確かさ
 const THROWN = { by: 2, most: 3 }; // 打った人の点の差を、どれだけ「そのチームが攻めている」とみるか
+const SIDE = 3; // 打った時の選手の並び方（attack.js）が、はっきりどちらかの攻めのとき（3つの試合の打った時の並び方は、119本のうち113本で当たっていた）
 
 // シュート found のときに攻めていたのは、どちらのチームか。持ち主の並び runs と、前後のシュートを時間の順に並べて、
 // 全体でいちばん無理のない筋書きを選ぶ → シュートごとの { a, b }（ありそうなほうが 0、もう一方はマイナス）
-function gameFlow(found, runs) {
+// sideAt(t)：t 秒の並び方が、どちらの攻めに見えるか
+function gameFlow(found, runs, sideAt) {
   const events = [
     ...runs.map(({ chain, t0, t1, firm }) => {
       const off = -Math.min(HELD.most, (firm ? HELD.firm : HELD.weak) * (1 + HELD.perSec * (t1 - t0)));
@@ -282,7 +286,8 @@ function gameFlow(found, runs) {
     ...found.map(({ throwers, made }, n) => {
       const top = throwers[0], ft = zoneAt(top.chain, top.at) === 'ft';
       const off = (team) => Math.max(-THROWN.most, THROWN.by * ((throwers.find((p) => p.chain.team === team)?.score ?? -Infinity) - top.score));
-      return { t: top.t, a: off('a'), b: off('b'), n, ft, made: made && !ft };
+      const thrown = { a: off('a'), b: off('b') }, side = ft ? 0 : SIDE * sideAt(top.t); // フリースローの間は、並び方では分からない
+      return { t: top.t, a: thrown.a + Math.min(0, side), b: thrown.b + Math.min(0, -side), thrown, n, ft, made: made && !ft };
     }),
   ].sort((p, q) => p.t - q.t);
   const usual = bestStory(events, false), again = bestStory(events, true);
@@ -309,9 +314,11 @@ function bestStory(events, again) {
   let total = 0;
   const flow = [];
   events.forEach((e, i) => {
-    const others = add(past[i], future[i]), all = add(others, e); // その出来事のほかの全部から見た点・それも入れた点
+    const all = add(add(past[i], future[i]), e);
     total = Math.max(all.a, all.b);
-    if (e.n != null) flow[e.n] = { a: others.a - Math.max(others.a, others.b), b: others.b - Math.max(others.a, others.b) };
+    if (e.n == null) return;
+    const a = all.a - e.thrown.a, b = all.b - e.thrown.b, top = Math.max(a, b); // だれの投げ方に合うかのほかの、全部の手がかり
+    flow[e.n] = { a: a - top, b: b - top };
   });
   return { total, flow };
 }

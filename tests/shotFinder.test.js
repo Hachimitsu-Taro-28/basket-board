@@ -64,7 +64,7 @@ test('the thrower is found among the others, with the moment of the release', ()
 });
 
 test('the way the ball flew is enough to tell who threw it', () => {
-  const people = { A: FIVE.A, B: FIVE.B, D: FIVE.D };
+  const people = { A: FIVE.A, B: FIVE.B, D: { ...FIVE.D, team: 'a' } }; // 相手がいないので、並び方からは何も分からない
   for (const [who, fly] of [['A', 1.1], ['B', 0.9], ['D', 0.6]]) {
     assert.deepEqual(play({ people, balls: [thrown(FIVE[who].at, 3.1, fly, { hold: 0 })] }).map((s) => [s.who, s.sure]), [[who, true]], who);
   }
@@ -101,7 +101,8 @@ test('a ball seen only in the enlarged picture is used as well', () => {
 });
 
 // A と B（相手）は重なって立っているので、ボールの飛び方では見分けられない
-const PAIR = { A: { at: [4, 6], label: 1 }, B: { at: [4, 6], team: 'b', label: 1 }, C: { at: [11.5, 8], label: 2 }, D: { at: [11.3, 3], team: 'b', label: 2 } };
+// どちらのチームの攻めにも見えない並び：同じ所に立つ A・B と、相手から離れている C・D
+const PAIR = { A: { at: [4, 6], label: 1 }, B: { at: [4, 6], team: 'b', label: 1 }, C: { at: [11.5, 8], label: 2 }, D: { at: [14.5, 1.6], team: 'b', label: 2 } };
 const fromPair = (t) => thrown([4, 6], t, 1.1, { hold: 0 });
 
 test('two players standing together could both have thrown it; the shooting posture decides', () => {
@@ -207,7 +208,8 @@ test('a ball that came down and went up again is a second shot', () => {
 });
 
 test('a ball seen beside the ring in the hands of a player under it has not arrived yet', () => {
-  const people = { ...FIVE, F: { at: [7.9, 2] } };
+  // 守る人（D・E・G）のうしろへ、F が1人だけ抜け出した
+  const people = { A: { at: [4, 6] }, B: { at: [11.5, 6] }, D: { at: [6.2, 3], team: 'b' }, E: { at: [10.3, 4.4], team: 'b' }, G: { at: [5, 4.6], team: 'b' }, F: { at: [7.9, 2] } };
   const up = (t) => (t > 2.9 && t < 3.05 ? [7.9, 2, 2.75, 0.6] : null); // 打つ直前、リングの横まで持ち上げた
   const [s, more] = play({ people, balls: [up, thrown([7.9, 2], 3.05, 0.35, { hold: 0 })] });
   assert.deepEqual([s.who, more], ['F', undefined]);
@@ -317,4 +319,22 @@ test('of two teammates, the one last seen with the ball is the one that shot', (
   for (const who of ['A', 'B']) assert.deepEqual(by({ people: { ...mates, [who]: { ...mates[who], have: { 4: 0.8, 5: 0.8, 6: 0.8 } } } }), [[who, true]]);
   // 「ボールを持っていた」と手で直したときも同じ
   for (const [who, k] of [['A', 0], ['B', 1]]) assert.deepEqual(by({ people: mates, edits: { [`6:${k}`]: { ball: true } } }), [[who, true]]);
+});
+
+test('of two opponents standing together, the one of the attacking side is the one that shot', () => {
+  // ほかの2組は、守る人がリングとの間にいる。打ったのは、同じ所に立っている A か B
+  const out = [[11, 5.5], [7.5, 9]], inn = [[9.9, 4.2], [7.5, 7]];
+  for (const [far, near, who] of [['a', 'b', 'A'], ['b', 'a', 'B']]) {
+    const people = { A: PAIR.A, B: PAIR.B };
+    out.forEach((at, i) => { people[`O${i}`] = { at, team: far, label: 5 + i }; });
+    inn.forEach((at, i) => { people[`I${i}`] = { at, team: near, label: 7 + i }; });
+    const [s, more] = play({ people, balls: [fromPair(3.1)] });
+    assert.deepEqual([s.who, s.sure, more], [who, true, undefined]);
+  }
+});
+
+test('when hardly anything speaks for the best one, the shooter stays unsure', () => {
+  const near = (from, s) => (t) => (Math.abs(t - 4) < 0.05 ? [7.5, 1.575, 3.4, s] : null); // リングの所に、1度だけ見えたボール
+  const [weak] = play({ people: { A: FIVE.A }, balls: [near(null, 0.5)] });
+  assert.deepEqual([weak.who, weak.sure], ['A', false]);
 });
