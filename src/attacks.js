@@ -7,7 +7,8 @@ const TURN = 3.5; // シュートなしで、攻めが替わる
 const HELD = 3, GLIMPSED = 1.5; // 攻めていないはずの人が、ボールを持っていた（1コマだけなら、見間違いかもしれない）
 const FACING = 1; // 並び方が、相手の攻めに見える（1秒に3枚のときの、1枚あたり）
 const AFTER_MADE = 2.2, AFTER_MISS = 1, AFTER_FT = 0.7, AFTER_UNKNOWN = 1.3; // シュートのあとも、同じチームが攻めている
-const NEVER = 1e6; // 打った人のチームか、手で決めたことと合わない
+const NEVER = 1e6; // 手で決めたことと合わない
+const SHOOTER = 1e9; // 打った人のチームと合わない
 const USUAL_FPS = 3;
 
 const SETTLE = 1.7; // 秒。攻めが替わってから、並び方が替わるまで
@@ -34,6 +35,8 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
   const fouled = (s) => { const q = nextOf(s); return !!q && q.zone === 'ft' && q.team === s.team && q.t - s.hit <= FT_NEXT; };
   const gives = (s) => s.made && !fouled(s); // 入ったので、次は必ず相手のボール
   const taker = (s) => (s.credit?.kind === 'reb' && s.credit.hand ? s.credit.team : null); // 手で選んだ、リバウンドを取ったチーム
+  // 手で決めたことのうち、使えるもの。シュートが飛んでいる間には、ボールを失えない
+  const told = marks.filter(({ t, team, off }) => off || !shots.some((s) => at(t) + (s.team === team) >= at(s.t) && at(t) <= at(s.hit)));
 
   // ---------- 1. コマごとに、どちらの攻めか ----------
   const waiting = new Uint8Array(n); // フリースローを待っている間
@@ -49,12 +52,12 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
   }
   const landed = new Map(); // シュートが届いた、次のコマ。ここでは、いつ攻めが替わってもよい
   for (const s of shots) {
-    against(s.team, at(s.t), NEVER);
+    against(s.team, at(s.t), SHOOTER);
     if (!fouled(s)) landed.set(at(s.hit) + 1, s);
     if (at(s.hit) + 1 < n) against(taker(s), at(s.hit) + 1, NEVER);
   }
   const kept = [new Uint8Array(n), new Uint8Array(n)]; // 手で「失っていない」とした間
-  for (const { t, team, off, from } of marks) {
+  for (const { t, team, off, from } of told) {
     const f = at(t);
     if (off) kept[TEAMS.indexOf(team)].fill(1, at(from), at(shots.find((s) => s.hit > t)?.hit ?? Infinity) + 1); // 次のシュートまで
     else {
@@ -79,16 +82,16 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
     const t = (r.t0 + r.t1) / 2;
     if (!waiting[at(t)]) pieceOf(t, r.chain.team, 0)?.runs.push(r);
   }
-  const during = (p, t) => t > p.t0 - 1.5 / fps && t < p.t1 + 1.5 / fps;
-  const markOf = (p) => marks.find((m) => !m.off && m.team === p.team && during(p, m.t));
+  const frameAt = (t) => at(t) / fps; // その時刻のコマ
+  const markOf = (p) => told.find((m) => !m.off && m.team === p.team && frameAt(m.t) > p.t0 - EPS && frameAt(m.t) < p.t1 - EPS);
+  const tookIn = (p, s) => taker(s) === p.team && s.hit > p.t0 - 1.5 / fps && s.hit < p.t1; // 手で選んだ人がボールを取って、この攻撃が始まったか
 
   // ボールを持っていた様子のない所は、攻撃に数えない。そこを除いて同じチームが続くなら、1回にまとめる
   const list = [];
   for (const p of pieces) {
     const last = list[list.length - 1], again = last?.team === p.team;
     const seen = p.shots.length || p.runs.some((r) => r.firm) || p.runs.length > 1 || (p.runs.length && p.looks > 1) || p.looks >= LOOKS;
-    const told = markOf(p) || (last && markOf(last)) || shots.some((s) => taker(s) === p.team && during(p, s.hit)); // 手で決めたことから、持っていたと分かる
-    if (!seen && !told) continue;
+    if (!seen && !markOf(p) && !(last && markOf(last)) && !shots.some((s) => tookIn(p, s))) continue; // あとの3つは、手で決めたことから、持っていたと分かる
     if (again && !last.shots.some(gives)) {
       last.t1 = p.t1;
       last.shots.push(...p.shots);
@@ -99,9 +102,10 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
   for (let i = list.length - 1; i > 0; i--) {
     const [before, p] = [list[i - 1], list[i]];
     if (before.team !== p.team) continue;
-    const from = before.shots.find(gives).hit, own = [...p.runs.map((r) => r.t0), ...p.shots.map((s) => s.t)].filter((t) => t > from);
+    const from = before.shots.find(gives).hit, mark = markOf(p);
+    const own = [...p.runs.map((r) => r.t0), ...p.shots.map((s) => s.t), ...(mark ? [frameAt(mark.t)] : [])].filter((t) => t > from);
     const to = Math.max(from, Math.min(...own, p.t1)), team = p.team === 'a' ? 'b' : 'a';
-    if (marks.some((m) => m.off && m.team === team && m.t > from - 1 && m.t < to + 1)) continue;
+    if (told.some((m) => m.off && m.team === team && m.t > from - 1 && m.t < to + 1)) continue;
     list.splice(i, 0, { team, t0: from, t1: to, shots: [], runs: runs.filter((r) => r.chain.team === team && r.t0 > from && r.t0 < to) });
     p.t0 = to;
   }
@@ -160,9 +164,10 @@ function handover(p, next, runs, to) {
     const t = cut === 0 ? from : cut === between.length ? to : (between[cut - 1].last + between[cut].t0) / 2, far = Math.abs(t - p.t1);
     if (!best || odd < best.odd || (odd === best.odd && far < best.far)) best = { cut, odd, far };
   }
+  const taker = between.slice(best.cut).find((r) => r.chain.team === next.team);
   return {
     held: Math.min(to, between.slice(0, best.cut).findLast((r) => r.chain.team === p.team)?.last ?? p.t0),
-    taken: between.slice(best.cut).find((r) => r.chain.team === next.team)?.t0 ?? null,
+    taken: taker ? Math.max(from, taker.t0) : null, // ずっと持っていた人から取り返したことになるときは、この攻撃が始まってから
   };
 }
 

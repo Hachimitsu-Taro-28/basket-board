@@ -695,12 +695,12 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     editShots(list) { state.shots = list; recountShots(); },
     get losses() { return state.losses; },
     get lossList() { return state.lossList; },
-    // id の場面が一覧に出ないなら（シュートの途中の時刻など）、何も変えずに false
+    // id の場面が、記録のとおりにならないなら（シュートの途中の時刻など）、何も変えずに false
     editLosses(list, id) {
       const before = state.losses;
       state.losses = list;
       recountAttacks();
-      if (id !== undefined && !state.lossList.some((s) => s.id === id)) {
+      if (id !== undefined && !state.lossList.some((s) => s.id === id && s.hand)) {
         state.losses = before;
         recountAttacks();
         return false;

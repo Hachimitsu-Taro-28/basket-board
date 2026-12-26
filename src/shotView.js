@@ -83,7 +83,7 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
   const attacks = () => analysis.attacks ?? [];
   const attackOf = (s) => s.attack ?? attacks().find((p) => p.shots.includes(s));
   const endOf = (p) => endShot(p) ?? analysis.lossList.find((s) => s.attack === p) ?? null;
-  const attackChosen = (p, cell = st.cell) => !cell || countedAttack(p, cell.id, cell.key);
+  const attackChosen = (p, cell = st.cell) => !cell || (!!p && countedAttack(p, cell.id, cell.key)); // 同じ瞬間に両チームのシュートを足すと、片方は、どの攻撃にも入らない
 
   // 表で選んだものか（選んでいなければ、ぜんぶ）
   const chosen = (s, cell = st.cell) => !cell || (each() ? attackChosen(attackOf(s), cell) : countedIn(s, { team: cell.id[0], label: cell.id[1] ? Number(cell.id.slice(1)) : null }, cell.key));
@@ -318,7 +318,8 @@ export function setupShotView({ video, board, main, analysis, ui, showVideo, sto
     if (!s) return;
     stopLoop();
     if (attack) followAttack(attack.t0, attack.t1);
-    const start = attack ? Math.max(attack.t0, (attack.shots[0] ?? s).t - LEAD_ATTACK) : s.t - (s.lost ? LEAD_LOST : kind === 'ast' ? LEAD_PASS : LEAD);
+    const usual = s.t - (s.lost ? LEAD_LOST : kind === 'ast' ? LEAD_PASS : LEAD);
+    const start = attack ? Math.min(usual, Math.max(attack.t0, (attack.shots[0] ?? s).t - LEAD_ATTACK)) : usual;
     st.clip = { from: Math.max(0, from ?? start), to: s.hit + (kind === 'reb' ? TAIL_REBOUND : TAIL) };
     video.currentTime = st.clip.from;
     video.play()?.catch(() => {}); // 自動で始まらないときは、▶ を押してもらう

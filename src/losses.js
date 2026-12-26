@@ -21,22 +21,33 @@ export const withTeams = (saved, tracking) => saved.map((r) => ({ ...r, team: pl
 //   credit: { kind: 'stl', chain, team, label, t, none, sure, hand } }]
 //   人が分からないときは、chain・label・x・y が null（失った側の team は、いつもある）
 export function findLosses(attacks, { runs, touching }, tracking, fps) {
-  return attacks.filter((p) => p.end === 'lost').map((attack) => {
-    const { team, t0, t1, held, taken, mark } = attack;
-    const other = team === 'a' ? 'b' : 'a', gone = taken ?? t1 + 1;
-    const loser = mark ? { chain: teammate(playerAt(mark.by, tracking), team), t: mark.t } : lastTouch(team, t0, held, gone);
+  const names = new Set(attacks.map((p) => p.mark?.id));
+  return attacks.flatMap((attack, i) => {
+    const { team, t0, t1, end, held, taken, mark, shots } = attack;
+    if (end !== 'lost') return [];
+    const other = team === 'a' ? 'b' : 'a', since = Math.max(t0, shots[shots.length - 1]?.hit ?? 0);
+    // 相手のボールになった時刻。遅くても、相手が打つか、また失ったと手で決めた時刻より前
+    const next = attacks[i + 1], gone = Math.min(taken ?? t1 + 1, next?.shots[0]?.t ?? Infinity, frameAt(next?.mark?.t ?? Infinity));
+    const loser = mark ? { chain: teammate(playerAt(mark.by, tracking), team), t: mark.t } : lastTouch(team, since, held, gone);
     const none = taken === null || taken - loser.t > TAKE_WITHIN;
     const taker = mark?.stl === undefined ? (none ? { none } : firstTouch(other, held, taken))
       : mark.stl === null ? { none: true, sure: true } : chosen(teammate(playerAt(mark.stl, tracking), other), mark.stl);
     const t = loser.chain || mark ? loser.t : taker.t ?? held; // 失った人が分からなければ、取った人が触れた時刻
-    const by = mark ? mark.by : loser.key ?? null, i = loser.chain ? loser.chain.pts.findIndex((p) => p.key === by) : -1;
+    const by = mark ? mark.by : loser.key ?? null, at = loser.chain ? loser.chain.pts.findIndex((p) => p.key === by) : -1;
     return {
-      lost: true, attack, id: mark?.id ?? `t${Math.round(held * fps)}`, t, hit: Math.max(t, taker.t ?? t),
-      by, ...who(loser.chain, team), x: loser.chain?.sx[i] ?? null, y: loser.chain?.sy[i] ?? null, sure: !!mark?.sure && !!loser.chain, hand: !!mark,
+      lost: true, attack, id: mark?.id ?? newName(`t${Math.round(held * fps)}`), t, hit: Math.max(t, taker.t ?? t),
+      by, ...who(loser.chain, team), x: loser.chain?.sx[at] ?? null, y: loser.chain?.sy[at] ?? null, sure: !!mark?.sure && !!loser.chain, hand: !!mark,
       credit: { kind: 'stl', ...who(taker.chain, null), t: taker.t ?? null, none: !!taker.none, sure: !!taker.sure, hand: mark?.stl !== undefined },
     };
   });
 
+  function frameAt(t) { return Math.round(t * fps) / fps; }
+  // ほかの場面と重ならない名前
+  function newName(name) {
+    if (names.has(name)) return newName(`${name}'`);
+    names.add(name);
+    return name;
+  }
   // from 秒から to 秒までに、いちばん触れていた team の人と、触れていた時刻。near 秒に近いほど重く見る。いなければ undefined
   function mostTouching(team, from, to, near) {
     const found = new Map();

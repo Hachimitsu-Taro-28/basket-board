@@ -15,10 +15,10 @@ function people(hidden = []) {
 const at = (t, name) => `${Math.round(t * FPS)}:${name}`;
 
 // touches：ボールに触れていた様子 [名前, いつから, いつまで, 強さ]　holds：持っていた人 [名前, いつから, 最後に見えた時刻]
-function losses(attack, { touches = [], holds = [], tr = people() } = {}) {
+function losses(attack, { touches = [], holds = [], tr = people() } = {}, next = {}) {
   const touching = (i) => touches.filter(([, from, to]) => i / FPS > from - 0.01 && i / FPS < to + 0.01).map(([name, , , v = 2]) => [tr.chains[name], v]);
   const runs = holds.map(([name, t0, last]) => ({ chain: tr.chains[name], t0, last }));
-  return findLosses([{ team: 'a', t0: 0, t1: 9, end: 'lost', held: 8, taken: 10, shots: [], ...attack }, { team: 'b', t0: 9, t1: 20, end: 'in', shots: [] }], { runs, touching }, tr, FPS);
+  return findLosses([{ team: 'a', t0: 0, t1: 9, end: 'lost', held: 8, taken: 10, shots: [], ...attack }, { team: 'b', t0: 9, t1: 20, end: 'in', shots: [], ...next }], { runs, touching }, tr, FPS);
 }
 const say = (c) => (c.none ? 'なし' : c.label == null ? '' : c.team + c.label) + (c.sure ? '' : '？');
 const both = (...args) => { const [l] = losses(...args); return `${say(l)}→${say(l.credit)}`; };
@@ -41,6 +41,18 @@ test('without a touch in the last moments, the last holder lost it', () => {
   assert.deepEqual([loss.team, loss.by, loss.t, loss.x], ['a', null, 9, null]); // 失った人が分からなければ、取った時刻にする
 });
 
+test('whoever touched it only before the last shot of the attack did not lose it', () => {
+  const shots = [{ t: 7.3, hit: 8.3 }]; // 打って外れ、味方の a2 が取ったあとに失った
+  assert.equal(both({ shots, held: 9 }, { touches: [['a1', 7, 8, 9], ['a2', 8.66, 9], ['b1', 10, 12]] }), 'a2？→b1？');
+});
+
+test('the loser is not looked for after the next attack has already gone on', () => {
+  const touches = [['a1', 7, 8], ['a2', 9, 9.66, 9]], seen = { touches }, lost = { taken: null };
+  assert.equal(both(lost, seen), 'a2？→なし？');
+  assert.equal(both(lost, seen, { shots: [{ t: 9, hit: 10 }] }), 'a1？→なし？'); // 相手が、もう打った
+  assert.equal(both(lost, seen, { end: 'lost', mark: { id: 'u1', t: 9.1, team: 'b', by: null } }), 'a1？→なし？'); // 相手が、もう失ったと決めてある
+});
+
 test('nobody took it when the other team is not seen with the ball within 5 seconds', () => {
   assert.equal(both({ taken: 14 }, { holds: [['a1', 6, 8], ['b1', 14, 15]] }), 'a1？→なし？');
   assert.equal(both({ taken: null }, { holds: [['a1', 6, 8]] }), 'a1？→なし？');
@@ -48,6 +60,14 @@ test('nobody took it when the other team is not seen with the ball within 5 seco
 
 test('attacks that did not end with a lost ball are left out', () => {
   assert.deepEqual(losses({ end: 'out' }), []);
+});
+
+test('two lost balls never share a name', () => {
+  const tr = people(), runs = [], touching = () => [];
+  const mark = { id: 't24', t: 6, team: 'a', by: at(6, 'a1'), sure: true }; // 前に t24 として見つけたものを、6秒に直した
+  const list = findLosses([{ team: 'a', t0: 0, t1: 6, end: 'lost', held: 6, taken: 7, mark, shots: [] }, { team: 'b', t0: 7, t1: 8, end: 'lost', held: 8, taken: 9, shots: [] }], { runs, touching }, tr, FPS);
+  assert.equal(new Set(list.map((l) => l.id)).size, 2);
+  assert.equal(list[0].id, 't24');
 });
 
 test('answers given by hand are kept as they are', () => {

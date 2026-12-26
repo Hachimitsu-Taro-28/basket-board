@@ -192,3 +192,38 @@ test('every number leads back to exactly the attacks it counted', () => {
     assert.equal(count('points'), scored[team]);
   }
 });
+
+test('a loss marked by hand while a shot is in the air changes nothing', () => {
+  const play = { shots: [[10, 'b1'], [20, 'a1', IN]], holds: [['b1', 1, 10], ['a1', 12, 20]], side: [['b', 11], ['a', 22]], sec: 22 };
+  for (const team of ['a', 'b']) assert.equal(say(split({ ...play, marks: [{ t: 10.33, team }] })), 'b out、a in');
+});
+
+test('a loss marked by hand soon after a basket keeps the times in order', () => {
+  // b が入れてすぐ、また b が失った（間に a が失ったことになる）
+  for (const t of [10.9, 11, 11.1]) {
+    const list = split({ shots: [[8, 'b1', IN], [20, 'a1', IN]], holds: [['b1', 1, 8], ['a1', 11, 20]], side: [['b', 9], ['a', 22]], sec: 22, marks: [{ t, team: 'b' }] });
+    assert.equal(say(list), 'b in、a lost、b lost、a in');
+    near(list[2].t1, t, 0.4);
+    assert.equal(list[2].mark.t, t);
+    list.forEach((p, i) => assert.ok(p.t0 <= p.t1 && (!i || p.t0 === list[i - 1].t1), `${i + 1}回目 ${p.t0}〜${p.t1}`));
+  }
+});
+
+test('a ball lost in the middle of a long hold is taken back after it was lost', () => {
+  const list = split({ shots: [[20, 'a1', IN]], holds: [['a1', 10, 20]], side: [['a', 22]], sec: 22, marks: [{ t: 13, team: 'a' }] });
+  assert.equal(say(list), 'a lost、b lost、a in');
+  assert.ok(list[1].taken >= list[1].t0, `${list[1].t0}〜 取ったのは ${list[1].taken}`);
+});
+
+test('each loss marked by hand ends its own attack, however close they are', () => {
+  const marks = [{ id: 'u2', t: 10.67, team: 'b' }, { id: 'u1', t: 10, team: 'b' }];
+  const list = split({ shots: [[20, 'a1', IN]], holds: [['b1', 1, 10], ['a1', 14, 20]], side: [['b', 12], ['a', 22]], sec: 22, marks });
+  assert.deepEqual(list.filter((p) => p.mark).map((p) => p.mark.id), ['u1', 'u2']);
+});
+
+test('a shot stays with the team that took it, even when what was decided by hand does not fit together', () => {
+  // b が失い、a は失っていないのに、b が打った
+  const marks = [{ t: 5, team: 'b' }, { t: 10, team: 'a', from: 5.33, off: true }];
+  const list = split({ shots: [[20, 'b1']], holds: [['b1', 1, 5], ['a1', 7, 10], ['a2', 12, 18]], side: [['b', 6], ['a', 24]], sec: 24, marks });
+  assert.deepEqual(list.filter((p) => p.shots.length).map((p) => p.team), ['b']);
+});
