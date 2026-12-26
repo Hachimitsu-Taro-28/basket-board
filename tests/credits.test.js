@@ -28,14 +28,15 @@ const FT = { zone: 'ft' };
 const hold = (tr) => ([name, t0, last, more = {}]) => ({ chain: tr.who[name], t0, t1: last + 1, last, firm: last - t0 >= 0.3, shot: false, ...more });
 const released = (name, t0, t) => [name, t0, t, { shot: true, t1: t }];
 
+const video = (end) => ({ frames: Array(end * FPS), fps: FPS });
 const say = (c) => (c && `${c.label != null ? c.team + c.label : c.team ? `${c.team}チーム` : c.none ? 'なし' : ''}${c.sure ? '' : '？'}`);
 // holds の順に持っていたときの、シュートごとの答え
-//   touch：手の近くにボールが見えた人 [時刻, 名前]　attacks：攻撃 [チーム, いつから, いつまで]
-function credits(shots, holds, { tr = people(NAMES), touch = [], attacks = [] } = {}) {
+//   touch：手の近くにボールが見えた人 [時刻, 名前]　attacks：攻撃 [チーム, いつから, いつまで]　end：動画の終わり
+function credits(shots, holds, { tr = people(NAMES), touch = [], attacks = [], end = 60 } = {}) {
   const list = mergeShots(shots.map(shot), [], tr);
   const touching = (i) => touch.filter(([t]) => Math.round(t * FPS) === i).map(([, name, v = 1]) => [tr.who[name], v]);
   const split = attacks.map(([team, t0, t1]) => ({ team, t0, t1, shots: list.filter((s) => s.team === team && s.t > t0 && s.t < t1) }));
-  addCredits(list, { runs: holds.map(hold(tr)), touching }, split, tr, FPS);
+  addCredits(list, { runs: holds.map(hold(tr)), touching }, split, tr, video(end));
   return list.map((s) => s.credit);
 }
 const first = (...args) => say(credits(...args)[0]);
@@ -75,7 +76,7 @@ test('when nobody took the ball, the team that got it has a team rebound', () =>
 
 test('without a record of the ball only what was chosen by hand is known', () => {
   const tr = people(NAMES), list = mergeShots([shot([10, 'a1']), shot(made(15, 'a1')), shot([20, 'a1', { reb: 'b' }])], [], tr);
-  addCredits(list, null, [], tr, FPS);
+  addCredits(list, null, [], tr, video(60));
   assert.deepEqual(list.map((s) => [say(s.credit), s.credit.why]), [['？', null], ['？', null], ['bチーム', null]]);
 });
 
@@ -83,6 +84,16 @@ test('someone seen only after a long time started from a dead ball, or after ano
   assert.equal(first([[10, 'a1']], [['b2', 16, 18]], NEXT('b')), 'b2？');
   assert.equal(first([[10, 'a1']], [['b2', 16.33, 18]], NEXT('b')), 'bチーム？');
   assert.equal(first([[10, 'a1'], [12, 'a2']], [['b2', 13.33, 15]], NEXT('a')), 'aチーム？'); // 13.33秒は、次のシュートのあと
+});
+
+test('there is no rebound when the video ended before anyone was seen to take the ball', () => {
+  const holds = [released('a1', 8, 10)], [c] = credits([[10, 'a1']], holds, { ...NEXT('a'), end: 16 }); // 11秒に外れて、16秒に終わった
+  assert.deepEqual([c.kind, c.team, c.none, c.sure, c.hand, c.why], ['reb', null, true, false, false, 'end']);
+  assert.equal(first([[10, 'a1']], holds, { end: 16 }), 'なし？'); // どちらの攻撃か分からなくても
+  assert.equal(first([[10, 'a1']], holds, { ...NEXT('a'), end: 17 }), 'aチーム？'); // だれかが取れたはずの長さが、まだあった
+  assert.equal(first([[10, 'a1']], [...holds, ['b2', 15, 15.33]], { ...NEXT('a'), end: 16 }), 'なし？'); // 終わってから、相手が拾った
+  assert.equal(first([[10, 'a1']], [...holds, ['b2', 12, 13]], { ...NEXT('b'), end: 14 }), 'b2');
+  assert.equal(first([[10, 'a1']], holds, { ...NEXT('a'), touch: [[12, 'a3']], end: 16 }), 'なし？'); // 手の近くに見えただけ
 });
 
 test('the team that attacks next took the rebound', () => {
@@ -152,6 +163,14 @@ test('after a dribble it depends on whether the shooter had to beat a defender',
 
 test('a long drive past a defender is surely no assist', () => {
   assert.equal(say(scored({ a1: walk(9, [12, 10], 10, RIM), b1: [11, 8.3] })), 'なし');
+});
+
+test('carrying the ball all the way from the own half is no assist', () => {
+  const pass = [['a2', 1, 3], released('a1', 4, 10)], from = (y) => scored({ a1: walk(4, [12, y], 10, RIM) }, pass);
+  assert.deepEqual([say(from(15.5)), from(15.5).why], ['なし？', 'back']);
+  assert.deepEqual([say(from(14)), from(14).why], ['a2？', 'free']); // センターラインの所で受けた速攻
+  assert.equal(scored({ a1: walk(4, [12, 15.5], 10, RIM) }, pass.slice(1)).why, 'back'); // だれから受けたかは、見えていなくてもよい
+  assert.equal(say(scored({ a1: [12, 15.5] }, pass)), 'a2'); // ドリブルせずに、そこから決めた
 });
 
 test('going out of the paint and back in is a drive, not a catch in the paint', () => {

@@ -1,8 +1,9 @@
 // リバウンドとアシスト：FIBAとJBAのスタッツの決まりに沿って、シュートごとに決める（画面には触らない部分）
 //   外れたシュート → リバウンド：そのあと、最初にボールを自分のものにした人。だれも取らないうちに外へ出た・笛が鳴ったら、ボールをもらったチーム
+//     だれも取らないうちに終わったら（ピリオドの終わりなど） → なし
 //   入ったシュート → アシスト：得点につながった、最後のパスをした人
 //     ペイントの中で受けて中から決めた・外で受けてドリブルなしで決めた → いつもアシスト（持っていた長さは関係ない）
-//     外で受けて、ドリブルしてから決めた → 守る人をかわしていなければ、アシスト
+//     外で受けて、ドリブルしてから決めた → 守る人をかわしていなければ、アシスト。バックコートから運んだなら、なし
 //     自分で取ったボールから決めた → なし
 //   打つときにファウルされて外れたシュート → リバウンドは付かない。フリースローが1本でも入れば、その前のパスがアシスト
 import { RIM } from './rimWatch.js';
@@ -15,6 +16,7 @@ const ALONE = 2; // 秒。攻撃が始まってからこれ以内に持ってい
 const PAINT = { half: 2.45, y: 5.8, edge: 0.2 }; // ペイント（制限区域）：真ん中からの横幅の半分・奥行き・位置のずれの分（m）
 const DRIBBLE = 1.5; // m。受けてからこれより動いて打ったら、ドリブルした
 const DRIVE = 5; // m。これより長く運んで守る人をかわしていれば、確か
+const BACK = 14.5; // m。センターライン（14m）より、位置のずれの分だけ向こう。ここより遠くで受けたら、バックコート
 const FRONT = { near: 0.5, far: 3.5, slant: 0.7 }; // m。守る人が前にいる：リングのほうへ near〜far の間で、横のずれが slant 倍まで
 const BESIDE = 0.8; // m。前にいた人が、これより近くて、ななめより横にいたら、並ばれている
 const SAME_FRAME = 0.05, EPS = 1e-6;
@@ -27,9 +29,10 @@ const samePlayer = (a, b) => a.team === b.team && a.label === b.label;
 // possession：ボールを持っていた人の順番 runs と、手の近くにボールが見えた人 touching（possession.js。ボールを調べていない解析では null）　attacks：攻撃の一覧（attacks.js。なければ空）
 // 一覧の1本ごとに credit を書きこむ（attacks の shots も、同じ物を指している）。付かないシュートは null、付くなら
 //   { kind: 'reb' / 'ast', chain, team, label（分からないときと「なし」は null。チームのリバウンドは team だけ）, t: 取った・パスした時刻, none: 「なし」か, sure: 確かか, hand: 手で選んだか, why }
-//   why（自動で決めたわけ）：'paint' 中で受けて中から・'still' ドリブルなし・'free' かわしていない・'beat' かわした・'own' 自分で取ったボール・'nobody' 取った人が見つからない
-export function addCredits(shots, possession, attacks, tracking, fps) {
-  const { runs = [], touching = () => [] } = possession ?? {}, game = { shots, runs, touching, attacks, tracking, fps };
+//   why（自動で決めたわけ）：'paint' 中で受けて中から・'still' ドリブルなし・'free' かわしていない・'beat' かわした・'back' バックコートから運んだ・'own' 自分で取ったボール
+//     'nobody' 取った人が見つからない・'end' 見つからないまま、動画が終わった
+export function addCredits(shots, possession, attacks, tracking, { frames, fps }) {
+  const { runs = [], touching = () => [] } = possession ?? {}, game = { shots, runs, touching, attacks, tracking, fps, end: frames.length / fps };
   shots.forEach((s, i) => { s.credit = creditOf(s, i, game); });
 }
 
@@ -78,17 +81,18 @@ function touched(team, but, from, to, { touching, fps }) {
 
 // ================= リバウンド =================
 function rebound(s, i, game) {
-  const { shots, runs, attacks, fps } = game, own = ownRun(s, runs), next = shots[i + 1];
+  const { shots, runs, attacks, fps, end } = game, own = ownRun(s, runs), next = shots[i + 1];
   const after = runs.filter((r, k) => k !== own && r.t0 > s.hit - EPS && r.t0 <= s.hit + REB_WITHIN + EPS && !(next && r.t0 > next.hit - EPS));
   // 次に攻めたチームが、取ったチーム。攻めていないチームの人が見えても、触っただけか見間違い
   const landed = (Math.round(s.hit * fps) + 1) / fps;
   const team = attacks.find((p) => landed > p.t0 - EPS && landed < p.t1 - EPS)?.team ?? after[0]?.chain.team;
-  if (!after.length) return team ? { team, why: 'nobody' } : UNKNOWN;
+  const nobody = end <= s.hit + REB_WITHIN + EPS ? { none: true, why: 'end' } : team ? { team, why: 'nobody' } : UNKNOWN;
+  if (!after.length) return nobody;
   const r = after.find((q) => q.chain.team === team);
   // 相手しか見えないときや、打つ姿で初めて見えたときは、その前に味方が取っていたかもしれない
   const near = (!r || r.shot) && touched(team, r?.chain, s.hit, r?.t0 ?? s.hit + REB_SOON, game);
   if (near) return { chain: near.chain, t: near.first };
-  if (!r) return { team, why: 'nobody' };
+  if (!r) return nobody;
   return { chain: r.chain, t: r.t0, sure: r === after[0] && r.firm && r.t0 <= s.hit + REB_SOON + EPS };
 }
 
@@ -109,8 +113,9 @@ function assist(s, i, game) {
   }
   if (!from || own.t0 - from.last > AST_SEEN + EPS) from = touched(s.team, s, from?.last ?? start, own.t0, game) ?? from;
 
-  const { moved, long, paint, beaten } = carry(s, own.t0, game), dribbled = !paint && moved > DRIBBLE;
+  const { moved, long, paint, beaten, back } = carry(s, own.t0, game), dribbled = !paint && moved > DRIBBLE;
   if (dribbled && beaten) return { none: true, sure: s.sure && long > DRIVE, why: 'beat' };
+  if (dribbled && back) return { none: true, why: 'back' };
   if (!from) {
     const wait = own.t0 - start, rebounded = shots[i - 1]?.team === s.team && landed > begun;
     if (wait > (rebounded ? REB_WITHIN : ALONE) + EPS) return UNKNOWN;
@@ -121,7 +126,7 @@ function assist(s, i, game) {
 }
 
 // 打った人の、t0 秒に受けてから打つまで
-// → { moved: いちばん離れていた所から、打った所まで, long: 動いた道のり, paint: ずっとペイントの中か, beaten: 前にいた守る人をかわしたか }
+// → { moved: いちばん離れていた所から、打った所まで, long: 動いた道のり, paint: ずっとペイントの中か, back: 受けたのがバックコートか, beaten: 前にいた守る人をかわしたか }
 function carry(s, t0, { tracking, fps }) {
   const path = [];
   for (let i = Math.round(Math.min(t0, s.t) * fps); i <= Math.round(s.t * fps); i++) {
@@ -133,6 +138,7 @@ function carry(s, t0, { tracking, fps }) {
     moved: Math.max(0, ...path.map((p) => apart(p, end))),
     long: path.reduce((sum, p, i) => sum + (i ? apart(p, path[i - 1]) : 0), 0),
     paint: path.length > 0 && path.every(({ x, y }) => Math.abs(x - RIM.x) <= PAINT.half + PAINT.edge && y <= PAINT.y + PAINT.edge),
+    back: path[0]?.y > BACK,
     beaten: tracking.chains.some((d) => d.team !== s.team && isPlayer(d, tracking) && passes(path, d, fps)),
   };
 }

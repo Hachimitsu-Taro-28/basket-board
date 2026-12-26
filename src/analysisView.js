@@ -213,7 +213,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   function recountAttacks() {
     const { result, possession, tracking, shotList } = state;
     state.attacks = possession && result.rim ? splitAttacks(result, possession.runs, shotList, state.sideAt, withTeams(state.losses, tracking)) : null;
-    if (tracking) addCredits(shotList, possession, state.attacks ?? [], tracking, result.fps);
+    if (tracking) addCredits(shotList, possession, state.attacks ?? [], tracking, result);
     state.lossList = state.attacks ? findLosses(state.attacks, possession, tracking, result.fps) : [];
   }
 
