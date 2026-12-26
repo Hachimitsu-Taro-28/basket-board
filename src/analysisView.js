@@ -6,6 +6,8 @@ import { buildTracks } from './tracking.js';
 import { buildPossession } from './possession.js';
 import { attackSide } from './attack.js';
 import { withCredits } from './credits.js';
+import { splitAttacks } from './attacks.js';
+import { findLosses, withTeams } from './losses.js';
 import { findShots } from './shotFinder.js';
 import { POINTS, mergeShots } from './shots.js';
 import { labToRgb } from './colors.js';
@@ -64,6 +66,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     numbers: null, // 保存してあった番号。計算し直しても、なるべく同じ番号を付ける（中身は tracking.js の numbers）
     found: [], // 自動で見つけたシュート
     shotList: [], // 2つを合わせた、シュートの一覧
+    losses: [], // ボールを失った場面の、直した・足した記録（中身は losses.js）
+    lossList: [], // ボールを失った場面の一覧
+    attacks: [], // 試合を、攻撃1回ずつに分けたもの（中身は attacks.js）。リングかボールを調べていない解析では空
     pointRule: 'normal', // 点の数え方（shots.js の POINTS）。別の動画を開いても、選び直すまで変えない
     tracking: null,
     possession: null, // だれがボールを持っていたか（バスケ専用AIで解析したときだけ）
@@ -95,7 +100,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
 
   openBtn.addEventListener('click', () => {
     if (!calibration.ready) { alert('先に「📐 位置合わせ」をしてください。'); return; }
-    if (state.result && !confirm('解析をやり直すと、チーム色の登録と、手直し・シュートの直しは消えます。やり直しますか？')) return;
+    if (state.result && !confirm('解析をやり直すと、チーム色の登録と、手直し・スタッツの直しは消えます。やり直しますか？')) return;
     stopPicking();
     video.pause();
     $('an-setup').hidden = false;
@@ -156,6 +161,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
         state.teams = { a: [], b: [], ref: [] };
         state.edits = {};
         state.shots = [];
+        state.losses = [];
         state.numbers = null;
         state.undo = [];
         state.selected = null;
@@ -193,12 +199,15 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     state.sideAt = state.tracking && attackSide(state.result, state.tracking);
     recountShots();
   }
-  // シュートの一覧（リバウンドとアシストも）と、だれがボールを持っていたか。シュートだけを直したときは、追跡をやり直さずにここだけ計算する
+  // シュートの一覧（リバウンドとアシストも）・だれがボールを持っていたか・攻撃の区切り。シュートなどを直したときは、追跡をやり直さずにここだけ計算する
   function recountShots() {
     state.shotList = state.tracking ? mergeShots(state.found, state.shots, state.tracking) : [];
     const listed = state.result?.rim ? state.shotList : null; // リングを見張っていない解析では、前のとおり打つ姿勢から決める
     state.possession = state.tracking && buildPossession(state.result, state.tracking, state.edits, listed);
     if (state.tracking) state.shotList = withCredits(state.shotList, state.possession?.runs ?? [], state.tracking, state.sideAt);
+    const { result, possession, tracking } = state, split = possession && result.rim;
+    state.attacks = split ? splitAttacks(result, possession.runs, state.shotList, state.sideAt, withTeams(state.losses, tracking)) : [];
+    state.lossList = split ? findLosses(state.attacks, possession, tracking, result.fps) : [];
     state.lastT = -1;
     update();
     listeners.forEach((f) => f());
@@ -665,9 +674,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   return {
     clear() {
       state.result = null;
-      state.shots = [];
-      state.found = [];
-      state.shotList = [];
+      Object.assign(state, { shots: [], found: [], shotList: [], losses: [], lossList: [], attacks: [] });
       state.tracking = null;
       state.possession = null;
       state.selected = null;
@@ -682,6 +689,10 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     get shots() { return state.shots; },
     get shotList() { return state.shotList; },
     editShots(list) { state.shots = list; recountShots(); },
+    get losses() { return state.losses; },
+    get lossList() { return state.lossList; },
+    editLosses(list) { state.losses = list; recountShots(); },
+    get attacks() { return state.attacks; },
     get pointRule() { return state.pointRule; },
     setPointRule(rule) { state.pointRule = rule; notify(); },
     get busy() { return state.running; }, // 解析の途中
@@ -701,11 +712,12 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     setHighlight(id) { if (state.highlight !== id) { state.highlight = id; state.lastT = -1; render(); } },
     onChange: (f) => listeners.push(f),
     // 解析結果をそのまま読み込む（段階⑤の「読み込み」と動作確認で使う）
-    setResult(result, { teams, edits, shots, pointRule, numbers } = {}) {
+    setResult(result, { teams, edits, shots, losses, pointRule, numbers } = {}) {
       state.result = result;
       state.teams = { a: [], b: [], ref: [], ...(teams || {}) };
       state.edits = edits || {};
       state.shots = shots || [];
+      state.losses = losses || [];
       state.pointRule = pointRule in POINTS ? pointRule : 'normal';
       state.numbers = numbers;
       state.undo = [];

@@ -143,7 +143,7 @@ test('made and tries per player and team, free throws apart, unknown results not
     auto('4', 7, '21:1', { made: true, sure: false }), auto('5', 9, '27:2', { made: true }), auto('6', 11, '33:2'),
   ], [], tr);
   const s = shotStats(list);
-  const others = { reb: [0, 0], ast: 0 };
+  const others = { reb: [0, 0], ast: 0, stl: 0, to: 0 };
   assert.deepEqual(s.rows, [
     { team: 'a', label: 1, points: 2, made: 1, tries: 2, in: [1, 2], out: [0, 0], ft: [0, 0], ...others },
     { team: 'a', label: 7, points: 1, made: 0, tries: 0, in: [0, 0], out: [0, 0], ft: [1, 2], ...others },
@@ -195,19 +195,29 @@ test('rebounds, with those of the shooting team apart, and assists; also for pla
   assert.deepEqual([s.totals.a.reb, s.totals.a.ast, s.totals.b.reb, s.totals.b.ast], [[2, 1], 1, [2, 1], 0]);
 });
 
+// ボールを失った場面。who が失い、taker が取った（null は、だれか分からない）
+const loss = (who, taker) => ({ lost: true, team: who[0], label: who[1] ? Number(who[1]) : null, sure: false, credit: { kind: 'stl', team: taker && taker[0], label: taker && Number(taker[1]), sure: false } });
+
+test('lost balls and steals; when nobody knows who lost it, only the team has it', () => {
+  const s = shotStats([loss('a1', 'b2'), loss('a1', null), loss('a', 'b2'), loss('b3', 'a2')]);
+  assert.deepEqual(s.rows.map((r) => [r.team + r.label, r.to, r.stl, r.tries]), [['a1', 2, 0, 0], ['a2', 0, 1, 0], ['b2', 0, 2, 0], ['b3', 1, 0, 0]]);
+  assert.deepEqual([s.totals.a.to, s.totals.a.stl, s.totals.b.to, s.totals.b.stl], [3, 1, 1, 2]);
+});
+
 // ---------- 表の数字から、数えたシュートへ戻る ----------
 const by = (kind, who, sure = true) => ({ kind, team: who && who[0], label: who && Number(who[1]), sure });
 const PLAYS = [
   ['a1', 'in', true, by('ast', 'a2')], ['a1', 'in', false, by('reb', 'b2')], ['a1', 'out', true, by('ast', null)], ['a1', 'out', false, by('reb', 'a2', false)],
   ['a2', 'ft', true, null], ['a2', 'ft', false, by('reb', 'b1')], ['b1', 'out', false, by('reb', null, false)], ['b1', 'in', null, null],
   ['b2', 'in', true, by('ast', 'b1')], [null, 'in', false, by('reb', 'a2')],
-].map(([who, zone, made, credit]) => ({ team: who && who[0], label: who && Number(who[1]), zone, made, sure: true, credit }));
+].map(([who, zone, made, credit]) => ({ team: who && who[0], label: who && Number(who[1]), zone, made, sure: true, credit }))
+  .concat(loss('a1', 'b2'), loss('a', 'b1'), loss('b2', null));
 
-test('every number of the table leads back to exactly the shots it counted', () => {
+test('every number of the table leads back to exactly the shots and lost balls it counted', () => {
   const { rows, totals } = shotStats(PLAYS);
   const shown = {
     points: (r) => r.in[0] + r.out[0] + r.ft[0], shots: (r) => r.tries, rate: (r) => r.tries,
-    in: (r) => r.in[1], out: (r) => r.out[1], ft: (r) => r.ft[1], reb: (r) => r.reb[0], ast: (r) => r.ast,
+    in: (r) => r.in[1], out: (r) => r.out[1], ft: (r) => r.ft[1], reb: (r) => r.reb[0], ast: (r) => r.ast, stl: (r) => r.stl, to: (r) => r.to,
   };
   for (const row of [...rows, totals.a, totals.b]) {
     for (const [column, count] of Object.entries(shown)) {

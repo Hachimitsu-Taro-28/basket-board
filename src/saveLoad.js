@@ -20,7 +20,7 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
       video,
       calibration: calibration.points,
       analysis: r ? {
-        result: r, teams: analysis.teams, edits: analysis.edits, shots: analysis.shots, pointRule: analysis.pointRule,
+        result: r, teams: analysis.teams, edits: analysis.edits, shots: analysis.shots, losses: analysis.losses, pointRule: analysis.pointRule,
         numbers: analysis.tracking?.numbers(), // 次に開いたときも、同じ番号にする
       } : null,
       markers: markers.getState(),
@@ -39,7 +39,7 @@ export function setupSaveLoad({ saveBtn, openInput, calibration, analysis, marke
     try {
       calibration.setPoints(data.calibration);
       if (data.analysis) {
-        const { result, ...work } = data.analysis; // work：チーム色・手直し・シュートの記録・点の数え方・選手の番号
+        const { result, ...work } = data.analysis; // work：チーム色・手直し・シュートとボールを失った場面の記録・点の数え方・選手の番号
         analysis.setResult(result, work);
       } else {
         analysis.clear();

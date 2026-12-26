@@ -17,19 +17,22 @@ const playerAt = (key, tracking) => { const c = tracking.keyToChain.get(key); re
 export const withTeams = (saved, tracking) => saved.map((r) => ({ ...r, team: playerAt(r.by, tracking)?.team ?? r.team }));
 
 // attacks：攻撃の一覧（attacks.js）　possession：ボールを持っていた人（possession.js）
-// → 時刻順の [{ lost: true, id, t, hit: 相手が持った時刻, by, chain, team, label, sure, hand, credit: { kind: 'stl', chain, team, label, t, none, sure, hand } }]
-//   人が分からないときは、chain と label が null（失った側の team は、いつもある）
+// → 時刻順の [{ lost: true, attack: この場面で終わった攻撃, id, t, hit: 相手が持った時刻, by, chain, team, label, x, y: 失った人のいた所, sure, hand,
+//   credit: { kind: 'stl', chain, team, label, t, none, sure, hand } }]
+//   人が分からないときは、chain・label・x・y が null（失った側の team は、いつもある）
 export function findLosses(attacks, { runs, touching }, tracking, fps) {
-  return attacks.filter((p) => p.end === 'lost').map(({ team, t0, t1, held, taken, mark }) => {
+  return attacks.filter((p) => p.end === 'lost').map((attack) => {
+    const { team, t0, t1, held, taken, mark } = attack;
     const other = team === 'a' ? 'b' : 'a', gone = taken ?? t1 + 1;
     const loser = mark ? { chain: teammate(playerAt(mark.by, tracking), team), t: mark.t } : lastTouch(team, t0, held, gone);
     const none = taken === null || taken - loser.t > TAKE_WITHIN;
     const taker = mark?.stl === undefined ? (none ? { none } : firstTouch(other, held, taken))
       : mark.stl === null ? { none: true, sure: true } : chosen(teammate(playerAt(mark.stl, tracking), other), mark.stl);
     const t = loser.chain || mark ? loser.t : taker.t ?? held; // 失った人が分からなければ、取った人が触れた時刻
+    const by = mark ? mark.by : loser.key ?? null, i = loser.chain ? loser.chain.pts.findIndex((p) => p.key === by) : -1;
     return {
-      lost: true, id: mark?.id ?? `t${Math.round(held * fps)}`, t, hit: Math.max(t, taker.t ?? t),
-      by: mark ? mark.by : loser.key ?? null, ...who(loser.chain, team), sure: !!mark?.sure && !!loser.chain, hand: !!mark,
+      lost: true, attack, id: mark?.id ?? `t${Math.round(held * fps)}`, t, hit: Math.max(t, taker.t ?? t),
+      by, ...who(loser.chain, team), x: loser.chain?.sx[i] ?? null, y: loser.chain?.sy[i] ?? null, sure: !!mark?.sure && !!loser.chain, hand: !!mark,
       credit: { kind: 'stl', ...who(taker.chain, null), t: taker.t ?? null, none: !!taker.none, sure: !!taker.sure, hand: mark?.stl !== undefined },
     };
   });

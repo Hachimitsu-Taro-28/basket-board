@@ -5,10 +5,9 @@
 // 下の数は「無理の大きさ」。3対3の試合3本（攻撃99回）を目で確かめて、よく合うように決めた。
 const TURN = 3.5; // シュートなしで、攻めが替わる
 const HELD = 3, GLIMPSED = 1.5; // 攻めていないはずの人が、ボールを持っていた（1コマだけなら、見間違いかもしれない）
-const SHOT = 4, SHOT_UNSURE = 1.7; // 攻めていないはずの人が、打っていた
 const FACING = 1; // 並び方が、相手の攻めに見える（1秒に3枚のときの、1枚あたり）
 const AFTER_MADE = 2.2, AFTER_MISS = 1, AFTER_FT = 0.7, AFTER_UNKNOWN = 1.3; // シュートのあとも、同じチームが攻めている
-const NEVER = 1e6; // 手で決めたことと合わない
+const NEVER = 1e6; // 打った人のチームか、手で決めたことと合わない
 const USUAL_FPS = 3;
 
 const SETTLE = 1.7; // 秒。攻めが替わってから、並び方が替わるまで
@@ -44,14 +43,14 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
     for (let f = at(Math.max(shots[i - 1]?.hit ?? 0, s.t - FT_WAIT)); f < at(s.t); f++) waiting[f] = 1;
   });
   const wrong = [new Float64Array(n), new Float64Array(n)]; // そのコマが a・b の攻めだとするときの、無理の大きさ
-  const against = (team, f, size) => { if (team) wrong[team === 'a' ? 1 : 0][f] += size; };
+  const against = (team, f, size) => { if (TEAMS.includes(team)) wrong[1 - TEAMS.indexOf(team)][f] += size; };
   for (const r of runs) {
     const from = at(r.t0), to = Math.max(from, at(r.t1) - 1);
     for (let f = from; f <= to; f++) if (!waiting[f]) against(r.chain.team, f, (r.firm ? HELD : GLIMPSED) / (to - from + 1));
   }
   const landed = new Map(); // シュートが届いた、次のコマ。ここでは、いつ攻めが替わってもよい
   for (const s of shots) {
-    against(s.team, at(s.t), s.sure ? SHOT : SHOT_UNSURE);
+    against(s.team, at(s.t), NEVER);
     if (!fouled(s)) landed.set(at(s.hit) + 1, s);
     if (at(s.hit) + 1 < n) against(taker(s), at(s.hit) + 1, NEVER);
   }
@@ -109,12 +108,12 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
 
   // ---------- 3. 終わり方 ----------
   return list.map((p, i) => {
-    const next = list[i + 1], shot = p.shots[p.shots.length - 1];
-    const again = !shot || taker(shot) === p.team || p.runs.some((r) => r.firm && r.t0 > shot.hit + 0.3); // 打っていないか、外れたあとに味方が取った
+    const next = list[i + 1], shot = p.shots[p.shots.length - 1], marked = markOf(p);
+    // 打っていないか、外れたあとに味方が取った
+    const again = !shot || taker(shot) === p.team || p.runs.some((r) => r.firm && r.t0 > shot.hit + 0.3) || marked?.t > shot.hit;
     const end = p.shots.some((s) => s.made) ? 'in' : !again ? 'out' : next ? 'lost' : 'stop';
-    return { p, next, end };
-  }).map(({ p, next, end }) => {
-    const mark = end === 'lost' ? markOf(p) : undefined;
+    return { p, next, end, mark: end === 'lost' ? marked : undefined };
+  }).map(({ p, next, end, mark }) => {
     const change = end === 'lost' && (mark ? { held: mark.t, taken: runs.find((r) => r.chain.team === next.team && r.t0 > mark.t - EPS && r.t0 < next.t1)?.t0 ?? null }
       : handover(p, next, runs, markOf(next) ? next.t0 : next.shots[0]?.t ?? next.t1));
     if (change) p.t1 = next.t0 = Math.max(change.held, Math.min(change.taken ?? Infinity, p.t1));
@@ -167,7 +166,14 @@ function handover(p, next, runs, to) {
   };
 }
 
-// チームごとの数：攻撃の回数・シュートまで行けた回数・ボールを失った回数・得点（rule は shots.js の POINTS）
+// 終わり方を見せるシュート。'lost' は、失った場面（losses.js）のほうで見せるので null
+export function endShot({ shots, end }) {
+  if (end === 'lost') return null;
+  const made = shots.filter((s) => s.made);
+  return made.findLast((s) => s.zone !== 'ft') ?? made[made.length - 1] ?? shots[shots.length - 1] ?? null;
+}
+
+// チームごとの数：攻撃の回数・シュートまで行けた回数・ボールを失った回数・得点（rule は shots.js の POINTS。打った人が分からないうちは、点に入れない）
 export function attackStats(attacks, rule) {
   const stats = Object.fromEntries(TEAMS.map((team) => [team, { team, attacks: 0, tried: 0, lost: 0, points: 0 }]));
   for (const { team, shots, end } of attacks) {
@@ -175,7 +181,16 @@ export function attackStats(attacks, rule) {
     row.attacks++;
     row.tried += shots.length > 0;
     row.lost += end === 'lost';
-    for (const s of shots) row.points += s.made ? rule[s.zone] : 0;
+    for (const s of shots) row.points += s.made && s.team === team ? rule[s.zone] : 0;
   }
   return stats;
+}
+
+// 数字から、そこに数えた攻撃へ戻るために：p は、team の key の数に入っているか
+// key：'attacks'・'per'（なくても同じ）全部・'tried' シュートまで行けた・'lost' ボールを失った・'points' 点の入った
+export function countedAttack(p, team, key) {
+  if (p.team !== team) return false;
+  if (key === 'tried') return p.shots.length > 0;
+  if (key === 'lost') return p.end === 'lost';
+  return key !== 'points' || p.shots.some((s) => s.made && s.team === team);
 }

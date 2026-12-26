@@ -1,7 +1,7 @@
 // 攻撃を1回ずつに分ける計算のテスト
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { attackStats, splitAttacks } from '../src/attacks.js';
+import { attackStats, countedAttack, endShot, splitAttacks } from '../src/attacks.js';
 import { POINTS } from '../src/shots.js';
 
 const chain = (name) => (name ? { team: name[0], label: Number(name[1]) } : null);
@@ -58,6 +58,12 @@ test('after a basket the ball belongs to the other team, so they must have lost 
   assert.ok(list[1].t0 >= 6 && list[1].t1 <= 12.5);
 });
 
+test('every shot is in an attack of the team that took it, so that the points add up', () => {
+  // 並び方も、持っていた人も、相手の攻めに見える中で打った（打った人には「？」が付いている）
+  const list = split({ shots: [[12, 'a1', { sure: false }], [20, 'b1', IN]], holds: [['b1', 1, 11], ['b2', 14, 20]], side: [['b', 40]], sec: 21 });
+  assert.deepEqual(list.map((p) => [p.team, ...p.shots.map((s) => s.team)]), [['b'], ['a', 'a'], ['b', 'b']]);
+});
+
 test('a free throw after a basket belongs to the same attack', () => {
   const list = split({ shots: [[5, 'a1', IN], [18, 'a1', { ...FT, ...IN }]], holds: [['a1', 1, 5]], side: [['a', 7], ['b', 17], ['a', 19], ['b', 40]] });
   assert.deepEqual([list[0].team, list[0].end, list[0].shots.length], ['a', 'in', 2]);
@@ -107,6 +113,13 @@ test('a lost ball added by hand ends the attack there, whatever the players look
   near(list[1].t1, 9, 0.4);
 });
 
+test('a lost ball added by hand after a missed shot is lost, even when nobody was seen with the rebound', () => {
+  const miss = { shots: [[5, 'a1'], [20, 'b1', IN]], holds: [['a1', 1, 5], ['b1', 14, 20]], side: [['a', 7], ['b', 40]] };
+  assert.equal(say(split(miss).slice(0, 2)), 'a out、b in');
+  const [first] = split({ ...miss, marks: [{ t: 9, team: 'a' }] });
+  assert.deepEqual([first.team, first.end, first.shots.length, first.held], ['a', 'lost', 1, 9]);
+});
+
 test('a rebound chosen by hand decides who attacks next', () => {
   const again = (credit) => say(split({ shots: [[5, 'a1', { credit }], [12, 'a2', IN]], holds: [['a1', 1, 5]], side: [['a', 13]], sec: 14 }));
   const by = (team, more) => ({ kind: 'reb', team, sure: true, hand: true, ...more });
@@ -119,20 +132,42 @@ test('a rebound chosen by hand decides who attacks next', () => {
   assert.equal(other(by('a')), 'a lost、b in');
 });
 
+// ---------- 終わり方を見せるシュート ----------
+test('the shot that shows how an attack ended', () => {
+  const s = (id, zone, made) => ({ id, zone, made }), end = (kind, ...shots) => endShot({ end: kind, shots })?.id ?? null;
+  assert.equal(end('out', s('1', 'in', false), s('2', 'out', false)), '2');
+  assert.equal(end('in', s('1', 'in', true), s('2', 'ft', false)), '1'); // 入ったあとの、もう1本のフリースローより、入ったほう
+  assert.equal(end('in', s('1', 'in', true), s('2', 'ft', true)), '1');
+  assert.equal(end('in', s('1', 'in', false), s('2', 'ft', true), s('3', 'ft', true), s('4', 'ft', false)), '3');
+  assert.equal(end('stop', s('1', 'in', false)), '1'); // 味方が取ったところで、動画が終わった
+  assert.equal(end('stop'), null);
+  assert.equal(end('lost', s('1', 'in', false)), null); // 失った場面のほうで見せる
+});
+
 // ---------- 数 ----------
+const of = (team, zone, made) => ({ team, zone, made });
+const PLAYED = [
+  { team: 'a', end: 'in', shots: [of('a', 'in', false), of('a', 'out', true)] },
+  { team: 'b', end: 'lost', shots: [] },
+  { team: 'a', end: 'out', shots: [of('a', 'in', false)] },
+  { team: 'b', end: 'lost', shots: [of('b', 'in', false)] }, // 外れて、味方が取ったあとに失った
+  { team: 'a', end: 'in', shots: [of('a', 'in', true), of('a', 'ft', false)] },
+  { team: 'b', end: 'stop', shots: [] },
+  { team: 'b', end: 'in', shots: [of(null, 'in', true)] }, // 打った人が分からないうちは、表と同じで、得点に数えない
+];
 test('each team gets its attacks, the ones with a shot, the lost ones, and its points', () => {
-  const s = (zone, made) => ({ zone, made });
-  const list = [
-    { team: 'a', end: 'in', shots: [s('in', false), s('out', true)] },
-    { team: 'b', end: 'lost', shots: [] },
-    { team: 'a', end: 'out', shots: [s('in', false)] },
-    { team: 'b', end: 'lost', shots: [s('in', false)] }, // 外れて、味方が取ったあとに失った
-    { team: 'a', end: 'in', shots: [s('in', true), s('ft', false)] },
-    { team: 'b', end: 'stop', shots: [] },
-  ];
-  assert.deepEqual(attackStats(list, POINTS.normal), {
+  assert.deepEqual(attackStats(PLAYED, POINTS.normal), {
     a: { team: 'a', attacks: 3, tried: 3, lost: 0, points: 5 },
-    b: { team: 'b', attacks: 3, tried: 1, lost: 2, points: 0 },
+    b: { team: 'b', attacks: 4, tried: 2, lost: 2, points: 0 },
   });
-  assert.equal(attackStats(list, POINTS.three).a.points, 3);
+  assert.equal(attackStats(PLAYED, POINTS.three).a.points, 3);
+});
+
+test('every number leads back to exactly the attacks it counted', () => {
+  const stats = attackStats(PLAYED, POINTS.normal), scored = { a: 2, b: 0 };
+  for (const team of ['a', 'b']) {
+    const count = (key) => PLAYED.filter((p) => countedAttack(p, team, key)).length;
+    assert.deepEqual(['attacks', 'tried', 'lost', 'per', undefined].map(count), [stats[team].attacks, stats[team].tried, stats[team].lost, stats[team].attacks, stats[team].attacks], team);
+    assert.equal(count('points'), scored[team]);
+  }
 });

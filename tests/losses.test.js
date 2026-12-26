@@ -8,7 +8,7 @@ const FPS = 3;
 function people(hidden = []) {
   const chains = Object.fromEntries(['a1', 'a2', 'a3', 'b1', 'b2'].map((name) => {
     const pts = Array.from({ length: 120 }, (_, i) => ({ key: `${i}:${name}`, t: i / FPS }));
-    return [name, { team: name[0], label: Number(name[1]), pts }];
+    return [name, { team: name[0], label: Number(name[1]), pts, sx: pts.map((p) => p.t), sy: pts.map(() => Number(name[1])) }];
   }));
   return { chains, visible: (c) => !hidden.includes(c.team + c.label), keyToChain: new Map(Object.values(chains).flatMap((c) => c.pts.map((p) => [p.key, c]))) };
 }
@@ -29,6 +29,8 @@ test('the last to touch the ball lost it, and the first opponent to touch it too
   assert.deepEqual([loss.lost, loss.team, loss.t, loss.by, loss.hand, loss.credit.kind], [true, 'a', 9, at(9, 'a2'), false, 'stl']);
   assert.equal(Math.round(loss.credit.t * FPS), 28); // 取ったのは 9.33 秒
   assert.ok(loss.hit > loss.t);
+  assert.deepEqual([loss.x, loss.y], [9, 2]); // 失った人が、そのときいた所
+  assert.equal(loss.attack.held, 8); // どの攻撃を終わらせたか
 });
 
 test('without a touch in the last moments, the last holder lost it', () => {
@@ -36,7 +38,7 @@ test('without a touch in the last moments, the last holder lost it', () => {
   assert.equal(both({}), '？→？'); // だれも見えなかった
   const before = { t0: 5 }, [loss] = losses(before, { holds: [['a3', 2, 4]], touches: [['a2', 4, 4.33], ['b2', 9, 9.33]] });
   assert.equal(`${say(loss)}→${say(loss.credit)}`, '？→b2？'); // この攻撃より前に持っていた人は、関係ない
-  assert.deepEqual([loss.team, loss.by, loss.t], ['a', null, 9]); // 失った人が分からなければ、取った時刻にする
+  assert.deepEqual([loss.team, loss.by, loss.t, loss.x], ['a', null, 9, null]); // 失った人が分からなければ、取った時刻にする
 });
 
 test('nobody took it when the other team is not seen with the ball within 5 seconds', () => {
