@@ -146,7 +146,7 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
   // ---------- 1. 同じ人どうしのつながりに、手直しを重ねる ----------
   const { tracks, swapRange } = linkPlayers(result, calibration, teams, quick);
   const chains = [], told = new Set([...(teams.a || []), ...(teams.b || [])].map(({ at }) => at)); // told：チームの色を登録した本人の枠
-  for (const { pts: found, team, clear } of joinByHand(tracks, edits)) {
+  for (const { pts: found, team, clear, shirt } of joinByHand(tracks, edits)) {
     const pts = [];
     for (const { fi, di, key, t, x, y, box } of found) {
       const e = edits[key] || {};
@@ -161,6 +161,7 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
       team: manualTeam ?? (ignored ? 'ref' : team),
       manualTeam: manualTeam != null,
       clear,
+      shirt: shirt != null && (manualTeam ?? team) === team ? shirt : null, // 背番号（読めたときだけ。番号をそろえるのに使う）
       label,
       manualLabel: label != null,
       pts,
@@ -193,9 +194,13 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
       if (kept.some((o) => o.label === c.label && overlaps(o, c))) { c.label = null; c.manualLabel = false; }
       else kept.push(c);
     }
-    for (const c of list) {
+    // 背番号が分かっている人から先に付ける
+    for (const c of [...list].sort((p, q) => (q.shirt != null) - (p.shirt != null))) {
       if (c.label != null) continue;
       const busy = (n, margin) => list.some((o) => o !== c && o.label === n && o.start <= c.end + margin && o.end >= c.start - margin);
+      // 同じ背番号の人がもういたら、その番号（いなくなって、別の所から戻ってきたとき）
+      const same = c.shirt != null && list.find((o) => o !== c && o.shirt === c.shirt && o.label != null && !busy(o.label, 0));
+      if (same) { c.label = same.label; continue; }
       // 前にその番号だった人では、なさそうな度合い（まだ使っていない番号は1）。いなくなったばかりの、近くにいた人の番号を選ぶ
       const doubt = (n) => {
         const before = list.filter((o) => o.label === n && o.end < c.start).sort((p, q) => q.end - p.end)[0];

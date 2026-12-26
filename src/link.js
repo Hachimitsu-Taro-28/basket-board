@@ -7,12 +7,14 @@
 // 1. 1コマずつ、全員の合計がいちばん小さくなる組み合わせでつなぐ（最初の答え）
 // 2. 2人の「ここから先」か「この間だけ」を入れ替えて合計が下がるなら入れ替える。下がらなくなるまで続ける（swaps.js）
 // 3. 確実にどちらのチームか分かった人と、「無効」に登録した本人の服の色を見本に足し、2 をもう一度（影や照明で色が違って見える人のため）
-// 4. 同じチームでも人によって違う、見た目（上着とパンツの色・背の高さ）を手がかりに足し、2 をもう一度
+// 4. 同じチームでも人によって違う、見た目（上着とパンツの色・背の高さ・背番号）を手がかりに足し、2 をもう一度
 // 5. 3人以上が同時に入れ替わった所を、まとめて組み直す（regroup.js）
 //
 // 手直しはここでは使わない。1人直しただけで、ほかの人の印まで変わらないようにするため。
 import { packPalette, paletteSim } from './colors.js';
 import { regroup } from './regroup.js';
+import { unpackDigits } from './shirtReader.js';
+import { cutTwins, findShirts, shirtOf, trimEnds } from './shirts.js';
 import { canReach, improve, MAX_LOST_SEC, min3, seam, TEAM, Track } from './swaps.js';
 
 // ---------- 点数の重み（正解を目で付けた中継の動画と、固定カメラの動画で決めた） ----------
@@ -31,6 +33,7 @@ const LOOK = [ // 見た目が違う2つの枠を同じ人とする（1組ごと
   { weight: 0.95, sec: 1.5 }, // すぐ前後の見た目。同じ場所・同じ明るさで比べられるので、1組を重く見る
   { weight: 0.035, sec: 40 }, // 長い間の見た目。1組は軽くても、たくさん集まると確かになる（混み合いで服が見えない間も越えられる）
 ];
+const SHIRT = { weight: 5, middle: 0.5 }; // 背番号の近さの強さと、同じ人らしさの境目
 const MOST_CUTS = 60; // 手直しで調べる、入れ替わりの始まりと終わりの候補の数
 const SMOOTH = 4; // 元に戻ったとみるのは、そこで入れ替わっても動きの損がこれより小さい所だけ
 const NEAR_NOW = 1; // 手直しで入れ替える所を探すとき、いまから離れる（1秒ごと）
@@ -49,7 +52,7 @@ const overlap = (a, b) => {
 let memo = null; // 手直しのたびにつなぎ直さないよう、前の答えを覚えておく
 
 // → {
-//   tracks: [{ pts: [{ fi, di, key, t, x, y, box }], team: 'a' | 'b' | 'ref' | 'none', clear: チームのはっきり度 }],
+//   tracks: [{ pts: [{ fi, di, key, t, x, y, box }], team: 'a' | 'b' | 'ref' | 'none', clear: チームのはっきり度, shirt: 背番号（読めなければ null） }],
 //   swapRange: 手直しで、2人の番号がどこからどこまで入れ替わっていたかを探す（下の swapRange）
 // }
 // quick：5 を省く（チームの色の登録中など、すぐに見せたいとき。長い動画の 5 には数秒かかる）
@@ -79,7 +82,11 @@ function link(people, teams, s, quick) {
   s.look = learnLook(tracks, all, s);
   if (s.look) tracks = improve(tracks, s);
   if (!quick) tracks = regroup(tracks, s);
-  return tracks.map((pts) => ({ pts, ...teamOf(pts) }));
+  tracks = cutTwins(trimEnds(tracks, s.fps), s.shirts, (pts) => teamOf(pts).team);
+  return tracks.map((pts) => {
+    const { team, clear } = teamOf(pts);
+    return { pts, team, clear, shirt: shirtOf(pts, team, s.shirts)?.number ?? null };
+  });
 }
 
 // ---------- 各時刻の人 ----------
@@ -103,6 +110,7 @@ function findPeople({ frames, videoW = Infinity }, { videoToCourt }) {
         edge: p.x < -1 || p.x > 16 || p.y < -1 || p.y > 14.5 || x0 <= 4 || x1 >= videoW - 4,
         cover: coverOf(det.b, f.dets),
         lost: new Map(),
+        digits: det.n ? unpackDigits(det.n) : null,
         ...colorsOf(det),
       });
     });
@@ -353,13 +361,27 @@ function learnLook(tracks, all, s) {
   const seen = all.filter((d) => d.cover < 0.25);
   const players = tracks.filter((pts) => pts.length >= 4).map((pts) => ({ team: teamOf(pts).team, pts })).filter((p) => p.team !== 'ref');
   const parts = [colorLooks(seen, 'torso'), colorLooks(seen, 'shorts'), heightLooks(seen)].map((looks) => weigh(looks, players)).filter(Boolean);
+  s.shirts = findShirts(all);
   // 1つの数字の列につなぐ。違いが大きいものほど強く効くように、強さの分だけ伸ばしておく
+  // 並び：色と背の高さ、それが見えていた枠の数、番号ごとのらしさ、その合計（読めた枠だけ）
   for (const d of all) d.look = null;
-  for (const d of seen) {
-    if (parts.every(({ looks }) => looks.has(d))) d.look = Float64Array.from(parts.flatMap(({ looks, weight }) => looks.get(d).map((v) => v * Math.sqrt(weight))));
+  const looks = new Map();
+  for (const d of seen) if (parts.length && parts.every((p) => p.looks.has(d))) looks.set(d, parts.flatMap((p) => p.looks.get(d).map((v) => v * Math.sqrt(p.weight))));
+  const size = looks.size ? looks.values().next().value.length : 0, names = s.shirts?.names.length ?? 0;
+  if (!size && !names) return null;
+  for (const d of all) {
+    const look = looks.get(d), shirt = s.shirts?.of.get(d);
+    if (!look && !shirt) continue;
+    d.look = new Float64Array(size + 1 + names + 1);
+    if (look) { d.look.set(look); d.look[size] = 1; }
+    shirt?.v.forEach((v, i) => {
+      d.look[size + 1 + shirt.at + i] = v * Math.sqrt(SHIRT.weight);
+      d.look[size + 1 + names] += v * Math.sqrt(SHIRT.weight);
+    });
   }
-  const size = seen.find((d) => d.look)?.look.length;
-  return size ? lookScore(size, parts.reduce((n, p) => n + p.weight * p.middle, 0), s) : null;
+  // 掛け合わせた数にかける重み。数の所は、同じ人らしさの境目を引く分
+  const sign = [...new Array(size).fill(1), -parts.reduce((n, p) => n + p.weight * p.middle, 0), ...new Array(names).fill(1), -SHIRT.middle];
+  return lookScore(sign, s);
 }
 
 // 見た目を、足し算だけで比べられる数字の列（長さ1）にする → Map(枠 → 数字の列)
@@ -427,8 +449,9 @@ function weigh(looks, players) {
 
 // 1人分のつなぎ方の中の、すべての枠の組の「同じ人らしさ」（時間が離れた組ほど軽くする）を足す。
 // 前からと後ろからの累計を持っておくと、どこで入れ替えても、累計どうしの掛け算だけで得が分かる
-function lookScore(size, middle, { fps, frames }) {
-  const N = size + 1; // 最後の1つは、見えていた枠の数
+// sign：数字の列を掛け合わせるときの、それぞれの重み（learnLook）
+function lookScore(sign, { fps, frames }) {
+  const N = sign.length;
   const spans = LOOK.map(({ weight, sec }) => ({
     weight: weight / (fps * fps),
     fade: Float64Array.from({ length: frames + 1 }, (_, n) => Math.exp(-n / (sec * fps))), // n コマ離れたときの重み
@@ -448,8 +471,7 @@ function lookScore(size, middle, { fps, frames }) {
         continue;
       }
       if (!look) continue;
-      for (let m = 0; m < size; m++) sums[to + m] += look[m];
-      sums[to + size]++;
+      for (let m = 0; m < N; m++) sums[to + m] += look[m];
     }
     return sums;
   }
@@ -466,7 +488,7 @@ function lookScore(size, middle, { fps, frames }) {
       const a2 = x < A.n ? fade[A.pts[x].fi - f] : 0, b2 = y < B.n ? fade[B.pts[y].fi - f] : 0;
       for (let m = 0, i = k * N; m < N; m++, i++) {
         before[i] = a * pa[u + m] - b * pb[v + m];
-        after[i] = (b2 * rb[v + m] - a2 * ra[u + m]) * weight * (m < size ? 1 : -middle);
+        after[i] = (b2 * rb[v + m] - a2 * ra[u + m]) * weight * sign[m];
         c.all += before[i] * after[i];
       }
     });
@@ -501,8 +523,8 @@ function lookScore(size, middle, { fps, frames }) {
       spans.forEach(({ weight, fade }, k) => {
         const past = A.past[k], rest = B.rest[k], i = x * N, j = y * N;
         let sum = 0;
-        for (let m = 0; m < size; m++) sum += past[i + m] * rest[j + m];
-        all += (sum - middle * past[i + size] * rest[j + size]) * weight * fade[far];
+        for (let m = 0; m < N; m++) sum += past[i + m] * rest[j + m] * sign[m];
+        all += sum * weight * fade[far];
       });
       return all;
     },

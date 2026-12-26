@@ -4,6 +4,8 @@
 // 位置合わせを使って計算するので、あとから位置合わせを直しても解析し直さなくてよい。
 
 import { torsoColor, shortsColor, torsoPalette, shortsPalette } from './colors.js';
+import { whoseNumber } from './hoops.js';
+import { cutPatch, packDigits, readDigits } from './shirtReader.js';
 import { SMALL, chooseRim, courtCamera, followRing, guessRim, shrink, smallArea, watchRim, zoomArea } from './rimWatch.js';
 
 export const COURT_MARGIN = 0.7; // コートの外側この距離（m）までは「コートの中の人」とみなす
@@ -43,6 +45,23 @@ function hints(p) {
   if (p.have >= 0.15) out.h = round2(p.have);
   if (p.shot >= 0.15) out.j = round2(p.shot);
   return out;
+}
+
+// 背番号の数字を読む。ctx はAIに見せた絵、numbers と people はその絵のpx → 人ごとの読み取り（読めた人だけ。shirtReader.js の packDigits の形）
+function readShirts(ctx, numbers, people) {
+  const best = [], { width, height } = ctx.canvas;
+  for (const q of numbers) {
+    const i = whoseNumber(q, people);
+    if (i < 0) continue;
+    const size = Math.max(q.w, q.h) * 0.75; // 切り抜くのは、枠より少し広い所（cutPatch）
+    const x0 = Math.max(0, Math.floor(q.x - size)), y0 = Math.max(0, Math.floor(q.y - size));
+    const w = Math.min(width, Math.ceil(q.x + size)) - x0, h = Math.min(height, Math.ceil(q.y + size)) - y0;
+    if (w < 2 || h < 2) continue;
+    const digits = readDigits(cutPatch(ctx.getImageData(x0, y0, w, h).data, w, h, { ...q, x: q.x - x0, y: q.y - y0 }));
+    const sure = q.score * digits.seen;
+    if (!best[i] || sure > best[i].sure) best[i] = { sure, digits };
+  }
+  return people.map((_, i) => best[i] && packDigits(best[i].digits));
 }
 
 const newCanvas = (w, h, options) => {
@@ -180,10 +199,11 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
       if (shouldStop && shouldStop()) return null;
       const t = Math.min(i / fps, Math.max(0, duration - 0.05));
       await seekTo(v, t);
-      const { people, balls, rims } = await detect();
+      const { people, balls, rims, numbers } = await detect();
+      const shirts = numbers ? readShirts(ctx, numbers, people) : [];
       const frame = {
         t,
-        dets: people.map((p) => ({
+        dets: people.map((p, k) => ({
           b: boxOf(p).map((n) => Math.round(n)),
           s: round2(p.score),
           c: torsoColor(ctx, p), // 胴体の色（チーム分けに使う）
@@ -191,6 +211,7 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
           p: torsoPalette(ctx, p), // 胴体の色の組み合わせ（腕やボールで隠れても見分けやすい）
           p2: shortsPalette(ctx, p),
           ...hints(p),
+          ...(shirts[k] ? { n: shirts[k] } : {}), // 背番号の数字らしさ（同じ人かを見分けるのに使う）
         })),
       };
       if (balls.length) frame.balls = balls.map((b) => [Math.round(b.x + roi.x), Math.round(b.y + roi.y), round2(b.score)]);

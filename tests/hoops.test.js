@@ -1,7 +1,7 @@
 // バスケ専用AIの出力を読み取る計算のテスト
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readPeople } from '../src/hoops.js';
+import { readPeople, whoseNumber } from '../src/hoops.js';
 
 const N = 91;
 const logit = (p) => Math.log(p / (1 - p));
@@ -23,8 +23,8 @@ test('a player becomes a box in picture pixels', () => {
   assert.deepEqual(balls, []);
 });
 
-test('weak people and other things (number, empty classes) are dropped', () => {
-  assert.deepEqual(read([{ p: { 4: 0.3 }, b: A }, { p: { 3: 0.9 }, b: A }, { p: { 50: 0.9 }, b: A }]), { people: [], balls: [], rims: [] });
+test('weak people and other things (empty classes) are dropped', () => {
+  assert.deepEqual(read([{ p: { 4: 0.3 }, b: A }, { p: { 50: 0.9 }, b: A }]), { people: [], balls: [], rims: [], numbers: [] });
 });
 
 test('a rim comes with its centre, width and score, one per place, the surest first', () => {
@@ -61,4 +61,26 @@ test('balls come with their centre, width and score, one per place', () => {
   const { balls } = read([{ p: { 1: 0.5 }, b: [0.2, 0.3, 0.02, 0.03] }, { p: { 1: 0.4 }, b: [0.201, 0.3, 0.02, 0.02] }, { p: { 1: 0.05 }, b: [0.8, 0.8, 0.02, 0.02] }]);
   assert.equal(balls.length, 1);
   near(balls[0].x, 200); near(balls[0].y, 300); near(balls[0].w, 20); near(balls[0].score, 0.5);
+});
+
+test('shirt numbers come with their centre, size and score, one per place, the surest first', () => {
+  const { people, numbers } = read([{ p: { 3: 0.3 }, b: [0.5, 0.45, 0.02, 0.05] }, { p: { 3: 0.8 }, b: [0.505, 0.45, 0.02, 0.05] }, { p: { 3: 0.4 }, b: [0.7, 0.45, 0.02, 0.05] }, { p: { 3: 0.1 }, b: [0.9, 0.45, 0.02, 0.05] }], 1000, 500);
+  assert.deepEqual(people, []);
+  assert.deepEqual(numbers.map((q) => [q.x, q.y, q.w, q.h].map(Math.round)), [[505, 225, 20, 25], [700, 225, 20, 25]]);
+  near(numbers[0].score, 0.8);
+});
+
+test('a shirt number belongs to the person whose upper body it is on', () => {
+  const person = (xmin, ymin, xmax, ymax) => ({ xmin, ymin, xmax, ymax });
+  const people = [person(100, 100, 180, 300), person(400, 100, 480, 300)];
+  assert.equal(whoseNumber({ x: 440, y: 160 }, people), 1);
+  assert.equal(whoseNumber({ x: 440, y: 280 }, people), -1); // 足のあたり
+  assert.equal(whoseNumber({ x: 300, y: 160 }, people), -1); // だれもいない所
+});
+
+test('a number where two people overlap is used only when it is clear whose it is', () => {
+  const person = (xmin, ymin, xmax, ymax) => ({ xmin, ymin, xmax, ymax });
+  const back = person(100, 90, 180, 280), front = person(150, 100, 230, 310);
+  assert.equal(whoseNumber({ x: 176, y: 160 }, [back, front]), 1); // 手前の人の真ん中に近い
+  assert.equal(whoseNumber({ x: 156, y: 160 }, [back, front]), -1); // うしろの人の真ん中に近いが、手前の人の枠の中でもある
 });
