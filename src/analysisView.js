@@ -258,22 +258,22 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       + `<br>赤と青を1人ずつで「完了」できます。別の選手も足して2人ずつにすると、チームの間違いが減ります。${state.result?.hoops ? '審判は自動で「無効」になります。' : ''}`;
   }
 
-  // 動画の上をタップ → その位置の人の服の色を登録
+  // 動画の上をタップ → その位置の人と、服の色を登録
   onTap(overlay, (e) => {
     const m = overlay.getScreenCTM();
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
     const frame = frameAt(video.currentTime);
-    let best = null, bestScore = Infinity;
-    for (const d of frame.dets) {
+    let best = null, bestScore = Infinity, at = null;
+    frame.dets.forEach((d, di) => {
       const [x0, y0, x1, y1] = d.b;
       const inside = p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
       const dist = Math.hypot(p.x - (x0 + x1) / 2, p.y - (y0 + y1) / 2);
       const score = inside ? (x1 - x0) * (y1 - y0) * 1e-6 : 1000 + dist; // 中に入っていれば小さい枠を優先
-      if (score < bestScore && (inside || dist < 40 / m.a)) { best = d; bestScore = score; }
-    }
+      if (score < bestScore && (inside || dist < 40 / m.a)) { best = d; bestScore = score; at = `${frame.fi}:${di}`; }
+    });
     if (!best || !best.c) { flash('そこには選手が見つかっていません。選手の体をタップしてください。'); return; }
     const team = pick.get();
-    state.teams[team].push({ c: best.c, c2: best.c2 || null, p: best.p || null, p2: best.p2 || null });
+    state.teams[team].push({ c: best.c, c2: best.c2 || null, p: best.p || null, p2: best.p2 || null, at });
     const { a, b } = state.teams;
     if (state.result.hoops && team !== 'ref') {
       // 審判は自動で分かるので、赤→青→赤→青と2人ずつ登録しやすいように切り替える

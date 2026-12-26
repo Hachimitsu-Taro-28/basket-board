@@ -212,6 +212,29 @@ test('a person in the colour registered as "ignore" is ignored even when the AI 
   assert.equal(team([{ c: GREY }]), 'ref');
 });
 
+// ---------- 登録した本人 ----------
+// 黒っぽい服の人：登録したとき（最初のコマ）は光って灰色に見え、ほかでは青に近く見える
+const DULL = (f) => (f === 0 ? { c: [62, 4, 0], c2: [62, 4, 0] } : { c: [33, 9, -34], c2: [33, 9, -34] });
+const RED2 = { c: RED, c2: RED }, BLUE2 = { c: BLUE, c2: BLUE };
+const COURT = [(f) => ({ x: 3 + f * 0.1, y: 4, ...RED2 }), (f) => ({ x: 6 + f * 0.1, y: 6, ...BLUE2 }), (f) => ({ x: 12, y: 9, ...DULL(f) })];
+
+test('the person who was tapped is in that team for the whole video, however the clothes look', () => {
+  const { result, keys } = scene(COURT, 14);
+  for (const team of ['ref', 'a']) {
+    const reg = (at) => { const t = { a: [{ ...RED2 }], b: [{ ...BLUE2 }], ref: [] }; t[team].push({ ...DULL(0), ...at }); return t; };
+    const of = (at) => marks(buildTracks(result, calibration, reg(at), {}), keys[2]).map((m) => m.replace(/\d+$|null$/, ''));
+    assert.deepEqual(of({}), ['b']); // 色だけでは、青に見える
+    assert.deepEqual(of({ at: keys[2][0] }), [team]);
+  }
+});
+
+test('others dressed like the person who was tapped as "ignore" are ignored too', () => {
+  const { result, keys } = scene([...COURT, () => ({ x: 9, y: 12, ...DULL(1) })], 14);
+  const reg = { a: [RED2], b: [BLUE2], ref: [{ ...DULL(0), at: keys[2][0] }] };
+  const tr = buildTracks(result, calibration, reg, {});
+  assert.deepEqual(keys.map((k) => tr.keyToChain.get(k[5]).team), ['a', 'b', 'ref', 'ref']);
+});
+
 test('odd positions while the court points are being dragged do not freeze or break the tracking', () => {
   // 足元が地平線のすぐそばにあり、少しずれただけで無限に遠くなる
   const horizon = { videoToCourt: ({ x, y }) => ({ x: x / 100, y: y > 500 ? -Infinity : y / 100 }) };

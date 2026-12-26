@@ -6,7 +6,7 @@
 //
 // 1. 1コマずつ、全員の合計がいちばん小さくなる組み合わせでつなぐ（最初の答え）
 // 2. 2人の「ここから先」か「この間だけ」を入れ替えて合計が下がるなら入れ替える。下がらなくなるまで続ける
-// 3. 確実にどちらのチームか分かった人の服の色を見本に足し、2 をもう一度（影や照明で色が違って見える人のため）
+// 3. 確実にどちらのチームか分かった人と、「無効」に登録した本人の服の色を見本に足し、2 をもう一度（影や照明で色が違って見える人のため）
 // 4. 同じチームでも人によって違う、見た目（上着とパンツの色・背の高さ）を手がかりに足し、2 をもう一度
 //
 // 手直しはここでは使わない。1人直しただけで、ほかの人の印まで変わらないようにするため。
@@ -70,9 +70,11 @@ function link(people, teams, s) {
   const all = people.flat();
   let samples = {};
   for (const k of ['a', 'b', 'ref']) samples[k] = (teams[k] || []).map((s) => colorsOf(Array.isArray(s) ? { c: s } : s)); // 古い形（色だけ）にも対応
+  const told = new Map(['a', 'b', 'ref'].flatMap((k) => (teams[k] || []).map(({ at }) => [at, k]))); // 登録した本人の枠 → チーム（前の版の記録には、枠がない）
+  for (const d of all) d.told = told.get(d.key);
   judgeTeams(all, samples);
   let tracks = improve(firstLinks(people, s), s);
-  samples = learnColors(tracks, samples);
+  samples = learnColors(tracks, all, samples);
   if (samples) {
     judgeTeams(all, samples);
     tracks = improve(tracks, s);
@@ -164,6 +166,7 @@ function judgeTeams(all, { a, b, ref }) {
   }
 }
 
+// 1人分の枠から、チームを決める。色を登録した本人がいれば、色がどう見えていても、そのチームにする
 function teamOf(pts) {
   const sum = [0, 0, 0];
   let sight = 0, unlike = 0;
@@ -175,26 +178,32 @@ function teamOf(pts) {
   const order = [0, 1, 2].sort((p, q) => sum[p] - sum[q]);
   const team = ['a', 'b', 'ref'][order[0]];
   return {
-    team: team !== 'ref' && unlike * 2 > pts.length ? 'none' : team,
+    team: pts.find((d) => d.told)?.told ?? (team !== 'ref' && unlike * 2 > pts.length ? 'none' : team),
     clear: (sum[order[1]] - sum[order[0]]) / sight,
   };
 }
 
-// 確実にどちらのチームか分かった人の、隠れていない服の色を見本に足す
-function learnColors(tracks, samples) {
-  const found = { a: [], b: [] };
-  for (const pts of tracks) {
-    if (pts.length < 4) continue;
-    const { team, clear } = teamOf(pts);
-    if (!found[team] || clear < 0.5) continue;
-    for (const d of pts) if (d.cover < 0.1 && d.shorts && !d.r) found[team].push(d);
-  }
-  if (found.a.length < 8 || found.b.length < 8) return null;
+// 隠れていない服の色を、動画のあちこちの場面から見本に足す。足りなければ null
+// 先に「無効」に登録した本人の色を足し（同じ服のほかの人を、チームの見本に入れないため）、次に、確実にどちらのチームか分かった人の色を足す
+function learnColors(tracks, all, samples) {
+  const clean = (d) => d.cover < 0.1 && d.shorts;
   const pick = (list) => {
     const n = Math.min(list.length, 12);
     return Array.from({ length: n }, (_, i) => list[Math.floor(((i + 0.5) * list.length) / n)]);
   };
-  return { a: [...samples.a, ...pick(found.a)], b: [...samples.b, ...pick(found.b)], ref: samples.ref };
+  const ignored = tracks.filter((pts) => pts.some((d) => d.told === 'ref')).flatMap((pts) => pts.filter(clean));
+  if (ignored.length) {
+    samples = { ...samples, ref: [...samples.ref, ...pick(ignored)] };
+    judgeTeams(all, samples);
+  }
+  const found = { a: [], b: [] };
+  for (const pts of tracks) {
+    if (pts.length < 4) continue;
+    const { team, clear } = teamOf(pts);
+    if (found[team] && clear >= 0.5) found[team].push(...pts.filter((d) => clean(d) && !d.r));
+  }
+  if (found.a.length < 8 || found.b.length < 8) return ignored.length ? samples : null;
+  return { ...samples, a: [...samples.a, ...pick(found.a)], b: [...samples.b, ...pick(found.b)] };
 }
 
 // ---------- つなぎ方の点数 ----------
