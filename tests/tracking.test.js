@@ -654,3 +654,27 @@ test('while the team colours are being registered, a quicker answer comes first 
   assert.equal(same(buildTracks(result, calibration, teams, {})), true);
   assert.equal(same(buildTracks(result, calibration, teams, {}, null, true)), true); // もう良い答えがあれば、それを使う
 });
+
+// ---------- 画面に出す枠 ----------
+test('a box kept on screen after its player was lost never covers a player who is really seen there', () => {
+  // 赤と青がすれ違う。3コマ目は、AIが見つけた枠が1つだけ（赤は青の陰で見えない）
+  const frames = Array.from({ length: 9 }, (_, i) => ({ t: i / 3, dets: [
+    { b: [464 + i * 6, 500, 504 + i * 6, 600], s: 0.9, c: RED },
+    { b: [500 - i * 6, 503, 540 - i * 6, 603], s: 0.9, c: BLUE },
+  ] }));
+  frames[3].dets.splice(0, 1);
+  const tr = buildTracks({ fps: 3, frames }, calibration, teams, {});
+  const shown = (t) => tr.boxesAt(t).map(({ chain }) => chain.team).sort().join('');
+  assert.equal(shown(2 / 3), 'ab');
+  assert.equal(shown(2 / 3 + 0.14), 'b'); // 赤の枠は、2コマ目のまま残っているだけ
+  assert.equal(shown(1), 'b');
+  assert.equal(shown(4 / 3 - 0.14), 'b');
+  assert.equal(shown(4 / 3), 'ab'); // どちらも見つかっていれば、重なっていても両方出す
+});
+
+test('a kept box beside other players stays on screen', () => {
+  const frames = line([RED, BLUE], 9);
+  frames[4].dets.splice(0, 1);
+  const tr = buildTracks({ fps: 3, frames }, calibration, teams, {});
+  assert.equal(tr.boxesAt(1 + 0.14).length, 2);
+});

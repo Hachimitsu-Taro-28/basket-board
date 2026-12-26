@@ -22,6 +22,15 @@ const MIN_SHOW_SEC = 0.6; // これより短くしか見つからなかった人
 const STILL = { sec: 20, within: 0.5, share: 0.7, edge: 1.5 };
 const CUT = { px: 4, share: 0.9 }; // 枠が動画の端（px 以内）で切れている割合が share 以上なら、端に写り込んだだけのものとみる
 
+const SEEN_NOW = 0.02; // 秒。見つけた時刻からこれより離れていなければ、いま見えている枠とみる
+const COVERED = { same: 0.4, inside: 0.7 }; // 2つの枠の重なり（合わせた広さに対して／小さいほうの広さに対して）がこれより大きければ、同じ所にいるとみる
+function covers(a, b) {
+  const w = Math.min(a[2], b[2]) - Math.max(a[0], b[0]), h = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  if (w <= 0 || h <= 0) return false;
+  const area = (q) => (q[2] - q[0]) * (q[3] - q[1]), both = w * h;
+  return both > COVERED.same * (area(a) + area(b) - both) || both > COVERED.inside * Math.min(area(a), area(b));
+}
+
 // 手直しした枠が3分の1以上あれば、その人への手直しとして従う
 // （前の版で短く途切れていた所だけを直した記録で、選手まるごとが変わらないように）
 function byHand(pts, name) {
@@ -262,18 +271,21 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
         let i = 0;
         while (i < pts.length - 1 && pts[i + 1].t <= t) i++;
         const a = pts[i], b = pts[i + 1];
-        let box;
+        let box, off = 0; // off：いちばん近い枠の時刻から離れて、枠を残しているだけの長さ（秒）
         const h = a.box[3] - a.box[1];
         const jump = b && Math.hypot((b.box[0] + b.box[2] - a.box[0] - a.box[2]) / 2, b.box[3] - a.box[3]) > h * 0.9;
         if (b && t > a.t && b.t - a.t <= dt * 1.6 && !jump) { // 大きく飛んだときは、間をすべらせない
           const r = (t - a.t) / (b.t - a.t);
           box = a.box.map((v, k) => v + (b.box[k] - v) * r);
-        } else if (Math.abs(t - a.t) <= dt * 0.5) box = a.box;
-        else if (b && Math.abs(b.t - t) <= dt * 0.5) box = b.box;
+        } else if (Math.abs(t - a.t) <= dt * 0.5) { box = a.box; off = Math.abs(t - a.t); }
+        else if (b && Math.abs(b.t - t) <= dt * 0.5) { box = b.box; off = b.t - t; }
         else continue; // 見つかっていない時間（途切れの間）は枠を出さない
-        out.push({ chain: c, box, outside: !onBoard(c, posAt(c, t)) });
+        out.push({ chain: c, box, off, outside: !onBoard(c, posAt(c, t)) });
       }
-      return out;
+      // 残しているだけの枠が、いま見えている別の人に重なっていたら出さない（1人に枠が2つ付いて見えるため）
+      const kept = [];
+      for (const q of [...out].sort((p, r) => p.off - r.off)) if (q.off < SEEN_NOW || !kept.some((k) => covers(k.box, q.box))) kept.push(q);
+      return out.filter((q) => kept.includes(q)).map(({ off, ...q }) => q);
     },
     // 時刻 t の各選手の位置
     positionsAt(t) {
