@@ -186,7 +186,7 @@ export function closeVideo({ v }) {
 const SECOND = 3000; // ミリ秒。2つ目の動画がこの間に開けなければ、1つで進める
 
 // 解析する。range：調べる範囲 { from, to }（秒。null なら動画全体）
-// onProgress({ done, total, secondsLeft })。shouldStop() が true になったら途中でやめる
+// onProgress({ done, total, secondsLeft, result })。result は途中までの結果（コマはこのあとも増えていく）。shouldStop() が true になったら途中でやめる
 // videos：交互に使う動画の数（2か1）、clock：時間の内訳を取る stopwatch（どちらも、速さを測り比べるときに使う。結果は変わらない）
 export async function analyzeVideo({ src, detector, calibration, fps = 3, range = null, onProgress, shouldStop, videos = 2, clock = NO_WATCH }) {
   // 動画は2つ開き、片方のコマをAIが調べている間に、もう片方を次のコマへ進めておく
@@ -217,6 +217,10 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, range 
     const { first: skip, last } = framesIn(range, duration, fps), total = last - skip + 1; // skip：調べない、前のコマの数
     const timeOf = (k) => Math.min((skip + k) / fps, Math.max(0, duration - 0.05));
     const frames = emptyFrames(skip, fps);
+    // hoops：ボールと審判も調べた結果（前の版の結果や「速い」「正確」には無い）
+    // rim：リングの場所（見つからなければ null。前の版の結果には無い）。コマごとの rim は、カメラが動いてそこからずれたときだけ
+    const extra = detector.hoops ? { hoops: true, rim: ring && [Math.round(ring.x), Math.round(ring.y)] } : {};
+    const result = { version: 3, fps, duration, videoW: vw, videoH: vh, roi, ...extra, ...(skip ? { first: skip } : {}), frames };
     const started = performance.now();
 
     // 1コマ分の記録。ctx はAIに見せた絵
@@ -262,16 +266,12 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, range 
           } else if (between) await between;
         }
         const elapsed = (performance.now() - started) / 1000;
-        onProgress && onProgress({ done: k + 1, total, secondsLeft: (elapsed / (k + 1)) * (total - k - 1) });
+        onProgress && onProgress({ done: k + 1, total, secondsLeft: (elapsed / (k + 1)) * (total - k - 1), result });
       },
     });
     if (!finished) return null;
     if (watch) await watch.finish();
-
-    // hoops：ボールと審判も調べた結果（前の版の結果や「速い」「正確」には無い）
-    // rim：リングの場所（見つからなければ null。前の版の結果には無い）。コマごとの rim は、カメラが動いてそこからずれたときだけ
-    const extra = detector.hoops ? { hoops: true, rim: ring && [Math.round(ring.x), Math.round(ring.y)] } : {};
-    return { version: 3, fps, duration, videoW: vw, videoH: vh, roi, ...extra, ...(skip ? { first: skip } : {}), frames };
+    return result;
   } finally {
     opened.forEach(closeVideo);
   }

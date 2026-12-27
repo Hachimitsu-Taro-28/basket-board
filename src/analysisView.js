@@ -46,6 +46,8 @@ function setupSeg(container, initial, onChange) {
   return { get: () => value, set };
 }
 
+const EARLY = 10; // 秒。動画をこの長さだけ調べ終わったら、残りを待たずに色の登録を始める
+
 export function setupAnalysis({ video, board, overlay, main, calibration }) {
   const dialog = $('analyze-dialog');
   const openBtn = $('analyze-open');
@@ -119,8 +121,43 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   dialog.addEventListener('cancel', (e) => { if (state.running) e.preventDefault(); });
   $('an-stop').addEventListener('click', () => {
     if (!state.running) { dialog.close(); return; }
-    if (confirm('解析を中止しますか？（ここまでの結果は使われません）')) state.stop = true;
+    askStop();
   });
+  $('team-stop').addEventListener('click', askStop);
+  function askStop() {
+    if (confirm(`解析を中止しますか？（ここまでの結果${midway ? 'と、登録した色' : ''}は使われません）`)) state.stop = true;
+  }
+
+  // 進み具合を、解析中の窓と、色の登録の案内の両方に出す
+  let midway = null; // 解析の途中で色の登録を始めたら、解析を始める前の作業（中止や失敗のときに戻す）
+  let progress = null; // いちばん新しい進み具合
+  function showProgress() {
+    const { done, total, secondsLeft, device } = progress, rest = done >= 3 ? `のこり 約${fmtTime(secondsLeft)}` : 'のこり時間を計算中…';
+    $('an-progress').value = $('team-wait').querySelector('progress').value = done / total;
+    $('an-status').innerHTML = `解析中… ${done} / ${total} 枚<br>${rest}`
+      + (midway && teamsReady() ? '<br>色は登録しました。終わると「手直し」へ進みます。' : '')
+      + `<br><small>（${device === 'webgpu' ? '速い方式（WebGPU）' : 'ふつうの方式（WASM）'}で計算中）</small>`;
+    $('team-wait').querySelector('span').textContent = `解析中 ${done} / ${total} 枚　${rest}`;
+  }
+
+  // 解析の結果を入れて、チーム色の登録へ進む（色と手直しは、はじめから）
+  function takeResult(result) {
+    Object.assign(state, { result, teams: { a: [], b: [], ref: [] }, edits: {}, shots: [], losses: [], numbers: null, undo: [], selected: null, show: true });
+    if (!wasLooked(result, video.currentTime)) video.currentTime = (result.first ?? 0) / result.fps; // 選手が見つかっている所で登録してもらう
+    recompute();
+    startPicking();
+  }
+  function startMidway(result) {
+    const { teams, edits, shots, losses, numbers, undo, show } = state;
+    midway = { result: state.result, teams, edits, shots, losses, numbers, undo, show, selected: null };
+    dialog.close();
+    takeResult(result);
+  }
+  function backToBefore() {
+    stopPicking();
+    Object.assign(state, midway);
+    recompute();
+  }
 
   $('an-start').addEventListener('click', async () => {
     const chosen = range.get();
@@ -134,6 +171,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     state.running = true;
     listeners.forEach((f) => f()); // 解析が始まったことを知らせる（保存ボタンを使えなくする）
     state.stop = false;
+    midway = null;
+    let teamsDone = false; // 解析の途中で、色の登録まで済んだ
 
     let wakeLock = null;
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* 使えなくても続ける */ }
@@ -158,40 +197,43 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
         fps: Number(fps.get()),
         range: chosen,
         shouldStop: () => state.stop,
-        onProgress: ({ done, total, secondsLeft }) => {
-          bar.value = done / total;
-          status.innerHTML = `解析中… ${done} / ${total} 枚`
-            + (done >= 3 ? `<br>のこり 約${fmtTime(secondsLeft)}` : '<br>のこり時間を計算中…')
-            + `<br><small>（${detector.device === 'webgpu' ? '速い方式（WebGPU）' : 'ふつうの方式（WASM）'}で計算中）</small>`;
+        onProgress: ({ result: sofar, ...now }) => {
+          progress = { ...now, device: detector.device };
+          showProgress();
+          if (state.stop || now.done === now.total) return;
+          if (!midway && now.done >= EARLY * sofar.fps) startMidway(sofar);
+          else if (midway && now.done % (5 * sofar.fps) === 0) notify(); // 調べ終わった所を、再生バーに出し直す
         },
       });
-      dialog.close();
-      if (result) {
-        state.result = result;
-        state.teams = { a: [], b: [], ref: [] };
-        state.edits = {};
-        state.shots = [];
-        state.losses = [];
-        state.numbers = null;
-        state.undo = [];
-        state.selected = null;
-        state.show = true;
-        const looked = partOf(result);
-        if (looked) video.currentTime = looked.from; // 選手が見つかっている所で、色を登録してもらう
-        recompute();
-        startPicking(); // 続けてチーム色の登録へ
+      if (!result) {
+        if (midway) backToBefore();
+      } else if (!midway) takeResult(result);
+      else {
+        teamsDone = !state.picking && teamsReady();
+        if (teamsDone) {
+          status.textContent = '番号を付けています…'; // 長い動画では数秒かかる
+          await new Promise((done) => { requestAnimationFrame(() => setTimeout(done)); });
+        }
+        recompute(); // 全部のコマで計算し直す
       }
+      dialog.close();
     } catch (e) {
       console.error(e);
+      if (midway) backToBefore();
+      if (!dialog.open) dialog.showModal();
       status.innerHTML = `解析できませんでした。<br><small>${String(e.message || e)}</small>`;
       bar.value = 0;
       $('an-stop').textContent = '閉じる';
     } finally {
       state.running = false;
+      midway = null;
+      $('team-wait').querySelector('span').textContent = '解析が終わりました';
+      $('team-stop').style.visibility = 'hidden'; // 行の高さは変えない（登録の途中で、動画の場所がずれないように）
       listeners.forEach((f) => f()); // 解析が終わったことを知らせる
       try { detector && detector.dispose(); } catch { /* なし */ }
       try { wakeLock && wakeLock.release(); } catch { /* なし */ }
     }
+    if (teamsDone && onTeamsDone) onTeamsDone();
   });
 
   // ================= 追跡の計算 =================
@@ -241,6 +283,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     video.pause();
     main.classList.add('team-picking');
     teamBar.hidden = false;
+    $('team-wait').hidden = !state.running; // 解析が続いているときだけ、進み具合も出す
+    $('team-stop').style.visibility = '';
     pick.set(state.teams.a.length === 0 ? 'a' : state.teams.b.length === 0 ? 'b' : 'ref');
     renderTeamBar();
     update();
@@ -260,6 +304,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     if (!state.picking) return true;
     if (!teamsReady() && !confirm('赤と青の両方を登録しないと、チーム分けはされません。閉じますか？')) return false;
     stopPicking();
+    if (state.running) { showProgress(); dialog.showModal(); return true; } // 残りの解析を待つ
     if (teamsReady()) recompute(); // 登録中は早く答えを出していたので、ここでくわしく調べる
     return true;
   }
@@ -267,11 +312,11 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   teamBtn.addEventListener('click', () => (state.picking ? finishPicking() : startPicking()));
   const doneBtn = $('team-done'), doneText = doneBtn.textContent;
   doneBtn.addEventListener('click', () => {
-    if (teamsReady()) doneBtn.textContent = '番号を付けています…'; // 長い動画では数秒かかる
+    if (teamsReady() && !state.running) doneBtn.textContent = '番号を付けています…'; // 長い動画では数秒かかる
     requestAnimationFrame(() => setTimeout(() => {
       const done = finishPicking();
       doneBtn.textContent = doneText;
-      if (done && teamsReady() && onTeamsDone) onTeamsDone();
+      if (done && teamsReady() && !state.running && onTeamsDone) onTeamsDone();
     }));
   });
   $('team-reset').addEventListener('click', () => {
@@ -298,7 +343,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     const m = overlay.getScreenCTM();
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
     const frame = frameAt(video.currentTime);
-    if (!wasLooked(state.result, video.currentTime)) { flash(`ここは解析していません。${rangeText(partOf(state.result))}の間で登録してください。`); return; }
+    if (!wasLooked(state.result, video.currentTime)) { flash(`ここは${state.running ? 'まだ' : ''}解析していません。${rangeText(partOf(state.result))}の間で登録してください。`); return; }
     let best = null, bestScore = Infinity, at = null;
     frame.dets.forEach((d, di) => {
       const [x0, y0, x1, y1] = d.b;

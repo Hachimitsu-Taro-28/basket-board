@@ -64,8 +64,8 @@ body {
   transition: transform 120ms var(--ease-out);
 }
 /* 押した瞬間に少し縮む */
-.btn:active:not(:disabled) { transform: scale(0.97); }
-.btn:disabled { opacity: 0.4; cursor: default; }
+.btn:active:not(:disabled, :has(:disabled)) { transform: scale(0.97); }
+.btn:is(:disabled, :has(:disabled)) { opacity: 0.4; cursor: default; }
 .btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .btn.on { background: var(--pick); border-color: var(--ink); }
 .btn.team-a { background: var(--team-a); color: var(--bg); border-color: var(--team-a); }
@@ -269,6 +269,11 @@ video { width: 100%; height: 100%; object-fit: contain; display: block; }
   line-height: 1.5;
 }
 .guide-bar[hidden] { display: none; }
+/* 色の登録中も解析が続いているときの、進み具合 */
+#team-wait { flex: 1 0 100%; display: flex; align-items: center; gap: 14px; font-variant-numeric: tabular-nums; }
+#team-wait[hidden] { display: none; }
+#team-wait span { min-width: 17em; }
+#team-wait progress { flex: 1; min-width: 60px; }
 /* 案内文が変わっても高さが変わりにくいよう、3行分の高さを確保 */
 .guide-text { flex: 1; min-width: 240px; min-height: 4.5em; }
 .guide-text b { background: var(--pick); padding: 0 4px; }

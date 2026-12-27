@@ -81,7 +81,7 @@ export function setupScreens({ main, calibration, analysis, sceneView }) {
     document.body.dataset.screen = screen;
     tabs.forEach((b) => {
       b.classList.toggle('on', b.dataset.screen === screen);
-      b.disabled = !canOpen(b.dataset.screen, { analyzed: usable() });
+      b.disabled = analysis.busy || !canOpen(b.dataset.screen, { analyzed: usable() });
     });
     $('doc-name').textContent = videoName ?? '';
 
@@ -108,6 +108,7 @@ export function setupScreens({ main, calibration, analysis, sceneView }) {
     showUnseen(has ? analysis.part : null, analysis.result?.duration);
     $('steps').hidden = busy(); // 途中は、その作業の案内だけを出す
     $('display-open').disabled = busy();
+    $('open-file').disabled = analysis.busy; // 色の登録中も、解析が続いていることがある
     $('board-pick').hidden = !has || busy();
     boardBtns.forEach((b) => b.classList.toggle('on', b.dataset.v === boardPick));
 
