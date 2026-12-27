@@ -46,6 +46,9 @@ export function freeThrowsAfter(shots, i) {
 // 番号の付いた、どちらかのチームの選手か（無効・不明・見間違いとして消した人は違う）
 export const isPlayer = (chain, tracking) => !!chain && (chain.team === 'a' || chain.team === 'b') && chain.label != null && tracking.visible(chain);
 
+// 同じ選手をまとめるときの名前（"a7" など）。見失って見つけ直すと、同じ選手でも追跡のつながりは別になる。番号のない人は、つながりごとに別の人とみる
+export const playerOf = (chain) => (chain.label == null ? chain : chain.team + chain.label);
+
 // t 秒に人を選んでもらうときの、番号の一覧。相手と重なって、その時刻に見つかっていない人も入れる
 // → チームと番号の順の [{ team, label, chain, key: いちばん近い時刻の枠 }]
 const AWAY = 10; // 秒。これより長く見えていない人は入れない

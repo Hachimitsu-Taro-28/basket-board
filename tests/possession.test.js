@@ -158,14 +158,22 @@ test('holderAt tells who has the ball at a time', () => {
 
 test('ballStats clips to the scene and counts time and passes per player', () => {
   const p = make(16, { A: { have: { 0: 0.8 } }, B: { have: { 6: 0.9 } } });
-  const [A, B] = p.runs.map((r) => r.chain);
   const s = ballStats(p, 1, 3);
   assert.deepEqual(s.parts.map((r) => [r.chain?.label ?? null, r.t0, r.t1]), [['A', 1, 2], ['B', 2, 3]]);
-  assert.equal(s.hold.get(A), 1);
-  assert.equal(s.hold.get(B), 1);
-  assert.equal(s.passes.get(A), 1);
-  assert.equal(s.passes.get(B), undefined);
+  assert.equal(s.hold.get('aA'), 1);
+  assert.equal(s.hold.get('aB'), 1);
+  assert.equal(s.passes.get('aA'), 1);
+  assert.equal(s.passes.get('aB'), undefined);
   assert.equal(ballStats(p, 2.5, 3).passList.length, 0);
+});
+
+test('ballStats adds up a player who was lost and found again', () => {
+  const a = { team: 'a', label: 7 }, again = { team: 'a', label: 7 }, b = { team: 'a', label: 8 }, run = (chain, t0, t1, shot = false) => ({ chain, t0, t1, shot });
+  const p = { runs: [run(a, 0, 1), run(again, 1, 3), run(b, 3, 4), run(a, 4, 5, true), run(again, 5, 6)], passes: [{ from: a, to: b, t: 3 }, { from: again, to: b, t: 5 }] };
+  const s = ballStats(p, 0, 6);
+  assert.deepEqual([...s.hold], [['a7', 5], ['a8', 1]]);
+  assert.deepEqual([...s.passes], [['a7', 2]]);
+  assert.deepEqual(s.parts.map((r) => [r.chain.label, r.t0, r.t1, r.shot]), [[7, 0, 3, false], [8, 3, 4, false], [7, 4, 5, true], [7, 5, 6, false]]); // 帯も1つに。シュートのあとは分ける
 });
 
 test('ballStats fills the time nobody is known to hold the ball with empty parts', () => {

@@ -2,7 +2,7 @@
 // （「スタッツ」を選んでいる間の表と印は shotView.js）
 import { el } from './court.js';
 import { ballStats } from './possession.js';
-import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid } from './sceneStats.js';
+import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid, pathParts } from './sceneStats.js';
 import { cell, createStatsTable, drawTotals, playerName } from './statsTable.js';
 
 const DEFAULT_LEN = 5; // 最初に選ぶ場面の長さ（今の時刻までの秒数）
@@ -27,7 +27,7 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
     open: false,
     scene: null, // { t0, t1 }
     draw: 'trail',
-    selected: null, // 強く出す選手 "a3" など
+    selected: null, // 選んで見ている選手 "a3" など。その間、線とヒートマップはこの選手だけにする
     loop: false,
     scenes: [], // 名前を付けて残した場面 [{ name, t0, t1 }]
     current: null, // 残した場面のうち、いま開いているもの
@@ -68,8 +68,8 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
     st.stats = computeStats(st.tracks, { maxGap: GAP });
     st.ball = ballStats(analysis.possession, st.scene.t0, st.scene.t1);
     for (const r of st.stats.rows) {
-      r.hold = st.ball?.hold.get(r.chain) ?? null;
-      r.passes = r.hold == null ? null : st.ball.passes.get(r.chain) || 0;
+      r.hold = st.ball?.hold.get(r.player) ?? null;
+      r.passes = r.hold == null ? null : st.ball.passes.get(r.player) || 0;
     }
     if (st.selected && !st.tracks.some((t) => t.team + t.label === st.selected)) st.selected = null;
   }
@@ -154,17 +154,12 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
   function renderBoard() {
     layer.replaceChildren();
     if (!st.open || !st.tracks.length) return;
-    const isSel = (t) => !st.selected || t.team + t.label === st.selected;
+    const isSel = (t) => !st.selected || t.team + t.label === st.selected, shown = st.tracks.filter(isSel);
 
     if (st.draw === 'trail') {
-      for (const t of st.tracks) {
-        const g = el('g', { class: `scene-trail team-${t.team}`, opacity: isSel(t) ? 1 : 0.25 });
-        // 1秒より長い途切れでは線を分ける
-        const parts = [[]];
-        t.samples.forEach((s, i) => {
-          if (i > 0 && s.t - t.samples[i - 1].t > GAP) parts.push([]);
-          parts[parts.length - 1].push(s);
-        });
+      for (const t of shown) {
+        const g = el('g', { class: `scene-trail team-${t.team}` });
+        const parts = pathParts(t.samples, GAP);
         parts.forEach((pts, i) => {
           if (pts.length < 2) return;
           const attrs = {
@@ -181,20 +176,19 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
         g.append(label);
         layer.append(g);
       }
-      // パス：渡した選手から受けた選手へ、黒い点線の矢印
+      // パス：渡した選手から受けた選手へ、黒い点線の矢印（選手を選んでいる間は、その人が渡したか受けたものだけ）
       for (const p of st.ball?.passList || []) {
         const len = Math.hypot(p.x1 - p.x0, p.y1 - p.y0);
-        if (len < 0.8) continue; // 近すぎて矢印にならない
+        if (len < 0.8 || !(isSel(p.from) || isSel(p.to))) continue; // 0.8m より近いと、矢印にならない
         const ux = (p.x1 - p.x0) / len, uy = (p.y1 - p.y0) / len;
-        const on = !st.selected || [p.from, p.to].some((c) => c.team + c.label === st.selected);
         layer.append(el('line', {
           class: 'scene-pass', x1: p.x0 + ux * 0.25, y1: p.y0 + uy * 0.25, x2: p.x1 - ux * 0.25, y2: p.y1 - uy * 0.25,
-          'stroke-width': 0.1, 'stroke-dasharray': '0.28 0.18', 'marker-end': 'url(#scene-arrow-pass)', opacity: on ? 1 : 0.2,
+          'stroke-width': 0.1, 'stroke-dasharray': '0.28 0.18', 'marker-end': 'url(#scene-arrow-pass)',
         }));
       }
     } else if (st.draw === 'heat') {
       for (const team of ['a', 'b']) {
-        const pts = st.tracks.filter((t) => t.team === team && (!st.selected || isSel(t))).flatMap((t) => t.samples);
+        const pts = shown.filter((t) => t.team === team).flatMap((t) => t.samples);
         if (!pts.length) continue;
         const h = heatGrid(pts);
         const g = el('g', { class: `scene-heat team-${team}` });

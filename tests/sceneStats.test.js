@@ -1,10 +1,10 @@
 // 場面の分析の計算部分のテスト（npm test で実行）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid } from '../src/sceneStats.js';
+import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid, pathParts } from '../src/sceneStats.js';
 
 const close = (a, b, eps = 1e-9) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠ ${b}`);
-const track = (chain, team, label, pts) => ({ chain, team, label, samples: pts.map(([t, x, y]) => ({ t, x, y })) });
+const track = (player, team, label, pts) => ({ player, team, label, samples: pts.map(([t, x, y]) => ({ t, x, y })) });
 
 test('normalizeScene swaps an inverted scene', () => {
   assert.deepEqual(normalizeScene(8, 3, 20), { t0: 3, t1: 8 });
@@ -24,7 +24,7 @@ test('collectTracks samples each analysis frame and drops ref/none', () => {
   ];
   const tracks = collectTracks(positionsAt, 0, 2, 2);
   assert.equal(tracks.length, 1);
-  assert.equal(tracks[0].chain, A);
+  assert.equal(tracks[0].player, 'a3');
   assert.equal(tracks[0].team, 'a');
   assert.equal(tracks[0].label, 3);
   assert.deepEqual(tracks[0].samples.map((s) => s.t), [0, 0.5, 1, 1.5, 2]);
@@ -53,7 +53,7 @@ test('nearestOpp averages the closest opponent per sample', () => {
   const b1 = track('b1', 'b', 1, [[0, 3, 4], [1, 3, 4]]);
   const b2 = track('b2', 'b', 2, [[0, 6, 8]]);
   const { rows } = computeStats([a, b1, b2]);
-  const row = (c) => rows.find((r) => r.chain === c);
+  const row = (c) => rows.find((r) => r.player === c);
   close(row('a').nearestOpp, 5);
   close(row('b1').nearestOpp, 5);
   close(row('b2').nearestOpp, 10);
@@ -110,4 +110,26 @@ test('initialScene at the start of the video', () => {
 test('where a player was only guessed to be (hidden for long) is not counted as seen', () => {
   const chain = {}, at = (t) => [{ chain, team: 'a', label: 1, x: t, y: 5, held: t > 0.5 && t < 1.5 }];
   assert.deepEqual(collectTracks(at, 0, 2, 1)[0].samples.map((s) => s.t), [0, 2]);
+});
+
+test('a player who was lost and found again is one player, with one row', () => {
+  const first = {}, again = {}; // 途中で見失って、見つけ直した（追いかけた線は2本）
+  const at = (t) => [{ chain: t < 3 ? first : again, team: 'b', label: 16, x: t, y: 5 }, { chain: at, team: 'a', label: 16, x: t, y: 7 }];
+  const tracks = collectTracks(at, 0, 6, 1);
+  assert.deepEqual(tracks.map((tr) => [tr.player, tr.samples.length]), [['b16', 7], ['a16', 7]]);
+  const { rows } = computeStats(tracks);
+  assert.deepEqual(rows.map((r) => [r.player, r.distance, r.nearestOpp]), [['b16', 6, 2], ['a16', 6, 2]]);
+});
+
+test('people without a number are not taken for one person', () => {
+  const p = {}, q = {}, at = (t) => [{ chain: p, team: 'a', label: null, x: t, y: 5 }, { chain: q, team: 'a', label: null, x: t, y: 9 }];
+  assert.deepEqual(collectTracks(at, 0, 2, 1).map((tr) => tr.samples.length), [3, 3]);
+});
+
+test('the line of a player is cut where the player was not seen, and where nobody could have run', () => {
+  const s = (t, x) => ({ t, x, y: 5 });
+  assert.deepEqual(pathParts([s(0, 1), s(1, 2), s(2, 3)]).map((l) => l.length), [3]);
+  assert.deepEqual(pathParts([s(0, 1), s(1, 2), s(4, 3), s(5, 4)]).map((l) => l.length), [2, 2]);
+  assert.deepEqual(pathParts([s(0, 1), s(0.5, 2), s(1, 12), s(1.5, 13)]).map((l) => l.length), [2, 2]); // 0.5秒で10m
+  assert.deepEqual(pathParts([]), []);
 });

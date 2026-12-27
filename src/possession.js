@@ -2,7 +2,7 @@
 //
 // AIは、ボールが体で隠れると見失う。そこで「次の人が持っているのを見るまでは、前の人が持ち続けている」とみなす。
 // 1コマだけの見間違いで持ち主が入れ替わらないよう、動画全体を通していちばんつじつまの合う順番を選ぶ。
-import { isPlayer, placeOf, releasedAt } from './shots.js';
+import { isPlayer, placeOf, playerOf, releasedAt } from './shots.js';
 
 // 手がかりの強さ [AIの自信がこれ以上なら, 強さ]。持ち主の分かっている動画で、正しい人と別の人に出た回数を数えて決めた。
 // 自信が 0.2 に届かないものは、どちらにも同じくらい出るので使わない
@@ -26,7 +26,7 @@ const MANUAL_REACH = 0.7; // 秒。手直しの前後この時間は、AIの手�
 const FIRM = 0.3; // 秒。最初の手がかりから最後までがこれより短いと、1コマだけの見間違いかもしれない
 const EPS = 1e-6;
 
-const samePlayer = (a, b) => a === b || (a.team === b.team && a.label === b.label);
+const samePlayer = (a, b) => playerOf(a) === playerOf(b);
 const strength = (table, sure = 0) => table.find(([least]) => sure >= least)?.[1] ?? 0;
 
 // いつも同じ所に見える「ボール」（看板や、座っている人の頭など）を除いた、コマごとのボール
@@ -177,7 +177,7 @@ export function buildPossession(result, tracking, edits = {}, shots = null) {
   };
 }
 
-// 場面の間の、持っていた時間（秒）・パスの本数と、帯に並べる区間（分からない時間は chain が null）
+// 場面の間の、選手ごと（shots.js の playerOf）の持っていた時間（秒）・パスの本数と、帯に並べる区間（分からない時間は chain が null）
 export function ballStats(possession, t0, t1) {
   if (!possession) return null;
   const parts = [], hold = new Map(), passes = new Map();
@@ -186,12 +186,14 @@ export function ballStats(possession, t0, t1) {
     const a = Math.max(t0, r.t0), b = Math.min(t1, r.t1);
     if (b - a < EPS) continue;
     if (a - at > EPS) parts.push({ chain: null, t0: at, t1: a, shot: false });
-    parts.push({ chain: r.chain, t0: a, t1: b, shot: r.shot && r.t1 <= t1 + EPS });
-    hold.set(r.chain, (hold.get(r.chain) || 0) + b - a);
+    const last = parts[parts.length - 1], shot = r.shot && r.t1 <= t1 + EPS;
+    if (last?.chain && !last.shot && samePlayer(last.chain, r.chain)) Object.assign(last, { t1: b, shot });
+    else parts.push({ chain: r.chain, t0: a, t1: b, shot });
+    hold.set(playerOf(r.chain), (hold.get(playerOf(r.chain)) || 0) + b - a);
     at = b;
   }
   if (t1 - at > EPS) parts.push({ chain: null, t0: at, t1, shot: false });
   const passList = possession.passes.filter((p) => p.t >= t0 - EPS && p.t <= t1 + EPS);
-  for (const p of passList) passes.set(p.from, (passes.get(p.from) || 0) + 1);
+  for (const p of passList) passes.set(playerOf(p.from), (passes.get(playerOf(p.from)) || 0) + 1);
   return { parts, hold, passes, passList };
 }

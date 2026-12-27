@@ -1,5 +1,6 @@
 // 場面の分析：選んだ場面の間の、選手ごとの数字（走った距離・速さ・相手との距離）とヒートマップを計算する
 // （画面には触らない部分。作戦盤に出ているのと同じ位置を使う）
+import { playerOf } from './shots.js';
 
 const MIN_SCENE_SEC = 0.5;
 
@@ -21,26 +22,37 @@ export function initialScene(now, duration, len) {
   return normalizeScene(end - len, end, duration);
 }
 
-// 場面の間の、解析した各時刻の位置を、選手（チェーン）ごとに集める。赤（a）と青（b）だけ。
+// 場面の間の、解析した各時刻の位置を、選手ごとに集める。赤（a）と青（b）だけ。途中で見失って見つけ直した選手も、1人にまとめる。
 // 長く隠れていて、位置を推し量っただけの時刻（held）は入れない
 export function collectTracks(positionsAt, t0, t1, fps) {
-  const byChain = new Map();
+  const found = new Map();
   const k0 = Math.max(0, Math.ceil(t0 * fps - 1e-9)), k1 = Math.floor(t1 * fps + 1e-9);
   for (let k = k0; k <= k1; k++) {
     const t = k / fps;
     for (const p of positionsAt(t)) {
       if ((p.team !== 'a' && p.team !== 'b') || p.held) continue;
-      let tr = byChain.get(p.chain);
-      if (!tr) { tr = { chain: p.chain, team: p.team, label: p.label, samples: [] }; byChain.set(p.chain, tr); }
-      tr.samples.push({ t, x: p.x, y: p.y });
+      const player = p.label == null ? p.chain : playerOf(p);
+      if (!found.has(player)) found.set(player, { player, team: p.team, label: p.label, samples: [] });
+      found.get(player).samples.push({ t, x: p.x, y: p.y });
     }
   }
-  return [...byChain.values()];
+  return [...found.values()];
 }
 
 const KMH = 3.6; // m/秒 → km/時
 const MAX_HUMAN_SPEED = 10; // m/秒（36km/時）。これより速い動きは、追跡が別の人に乗り移った見間違いとして数えない
 const tKey = (t) => Math.round(t * 1000);
+
+// 動いた線：見えなかった所（maxGap 秒より長い途切れ）と、人が走れない速さで飛んだ所で分ける → [[位置, …], …]
+export function pathParts(samples, maxGap = 1.0) {
+  const parts = [];
+  samples.forEach((s, i) => {
+    const p = samples[i - 1], dt = p && s.t - p.t;
+    if (!p || dt > maxGap || Math.hypot(s.x - p.x, s.y - p.y) / dt > MAX_HUMAN_SPEED) parts.push([]);
+    parts[parts.length - 1].push(s);
+  });
+  return parts;
+}
 
 export function computeStats(tracks, { maxGap = 1.0 } = {}) {
   // 時刻ごとの、各チームの位置（相手との距離を求めるため）
@@ -74,7 +86,7 @@ export function computeStats(tracks, { maxGap = 1.0 } = {}) {
       n++;
     }
     return {
-      chain: tr.chain,
+      player: tr.player,
       team: tr.team,
       label: tr.label,
       distance,
