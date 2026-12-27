@@ -5,7 +5,6 @@ import { ballStats } from './possession.js';
 import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid } from './sceneStats.js';
 import { cell, createStatsTable, drawTotals, playerName } from './statsTable.js';
 
-const COLOR = { a: '#e23b3b', b: '#2f6fe0' };
 const DEFAULT_LEN = 5; // 最初に選ぶ場面の長さ（今の時刻までの秒数）
 const SHOT_LABEL_SEC = 15; // これより長い場面では、帯の「シュート」を文字なしの細い印にする
 const GAP = 1.0; // 線をつなげない途切れ（秒）
@@ -42,11 +41,11 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
   const defs = el('defs');
   for (const team of ['a', 'b']) {
     const m = el('marker', { id: `scene-arrow-${team}`, viewBox: '0 0 10 10', refX: 6, refY: 5, markerWidth: 4, markerHeight: 4, orient: 'auto-start-reverse' });
-    m.append(el('path', { d: 'M0,0 L10,5 L0,10 z', fill: COLOR[team] }));
+    m.append(el('path', { d: 'M0,0 L10,5 L0,10 z', class: `scene-fill team-${team}` }));
     defs.append(m);
   }
   const passHead = el('marker', { id: 'scene-arrow-pass', viewBox: '0 0 10 10', refX: 8, refY: 5, markerWidth: 4, markerHeight: 4, orient: 'auto' });
-  passHead.append(el('path', { d: 'M0,0 L10,5 L0,10 z', fill: '#111' }));
+  passHead.append(el('path', { d: 'M0,0 L10,5 L0,10 z', class: 'scene-ink' }));
   defs.append(passHead);
   board.insertBefore(defs, board.firstChild);
   board.insertBefore(layer, board.querySelector('.detections'));
@@ -159,7 +158,7 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
 
     if (st.draw === 'trail') {
       for (const t of st.tracks) {
-        const g = el('g', { class: 'scene-trail', opacity: isSel(t) ? 1 : 0.25 });
+        const g = el('g', { class: `scene-trail team-${t.team}`, opacity: isSel(t) ? 1 : 0.25 });
         // 1秒より長い途切れでは線を分ける
         const parts = [[]];
         t.samples.forEach((s, i) => {
@@ -170,14 +169,14 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
           if (pts.length < 2) return;
           const attrs = {
             points: pts.map((p) => `${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' '),
-            fill: 'none', stroke: COLOR[t.team], 'stroke-width': 0.13,
+            'stroke-width': 0.13,
             'stroke-linecap': 'round', 'stroke-linejoin': 'round',
           };
           if (i === parts.length - 1) attrs['marker-end'] = `url(#scene-arrow-${t.team})`;
           g.append(el('polyline', attrs));
         });
         const last = t.samples[t.samples.length - 1];
-        const label = el('text', { x: last.x + 0.35, y: last.y - 0.3, 'font-size': 0.45, fill: COLOR[t.team], 'font-weight': 700, class: 'scene-label' });
+        const label = el('text', { x: last.x + 0.35, y: last.y - 0.3, 'font-size': 0.45, class: 'scene-label' });
         label.textContent = playerName(t.team, t.label);
         g.append(label);
         layer.append(g);
@@ -190,7 +189,7 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
         const on = !st.selected || [p.from, p.to].some((c) => c.team + c.label === st.selected);
         layer.append(el('line', {
           class: 'scene-pass', x1: p.x0 + ux * 0.25, y1: p.y0 + uy * 0.25, x2: p.x1 - ux * 0.25, y2: p.y1 - uy * 0.25,
-          stroke: '#111', 'stroke-width': 0.1, 'stroke-dasharray': '0.28 0.18', 'marker-end': 'url(#scene-arrow-pass)', opacity: on ? 1 : 0.2,
+          'stroke-width': 0.1, 'stroke-dasharray': '0.28 0.18', 'marker-end': 'url(#scene-arrow-pass)', opacity: on ? 1 : 0.2,
         }));
       }
     } else if (st.draw === 'heat') {
@@ -198,12 +197,12 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
         const pts = st.tracks.filter((t) => t.team === team && (!st.selected || isSel(t))).flatMap((t) => t.samples);
         if (!pts.length) continue;
         const h = heatGrid(pts);
-        const g = el('g', { class: 'scene-heat' });
+        const g = el('g', { class: `scene-heat team-${team}` });
         for (let r = 0; r < h.rows; r++) {
           for (let c = 0; c < h.cols; c++) {
             const v = h.values[r * h.cols + c];
             if (v < 0.05) continue;
-            g.append(el('rect', { x: c * h.cell, y: r * h.cell, width: h.cell, height: h.cell, fill: COLOR[team], opacity: (v * 0.6).toFixed(3) }));
+            g.append(el('rect', { x: c * h.cell, y: r * h.cell, width: h.cell, height: h.cell, opacity: (v * 0.6).toFixed(3) }));
           }
         }
         layer.append(g);

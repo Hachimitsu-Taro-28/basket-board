@@ -3,8 +3,8 @@ import { onTap, onMultiTouch, multiTouch } from './touch.js';
 import { el } from './court.js';
 
 export const TEAMS = {
-  a: { name: '赤', color: '#e23b3b' },
-  b: { name: '青', color: '#2f6fe0' },
+  a: { name: '赤' },
+  b: { name: '青' },
 };
 
 const R = 0.45; // マーカーの半径（メートル）
@@ -51,8 +51,8 @@ export function createMarkers(svg, { onSelectChange, onChange } = {}) {
 
   function add(team, x, y, num) {
     const m = { id: nextId++, team, num: num ?? freeNumber(team), x, y };
-    const g = el('g', { class: 'marker', 'data-id': m.id });
-    g.append(el('circle', { r: R, fill: TEAMS[team].color }));
+    const g = el('g', { class: `marker team-${team}`, 'data-id': m.id });
+    g.append(el('circle', { class: 'halo', r: R + 0.2 }), el('circle', { r: R }));
     const t = el('text', { y: 0.18, 'font-size': 0.5 });
     t.textContent = String(m.num);
     g.append(t);

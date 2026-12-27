@@ -51,7 +51,6 @@ export function courtPolylines() {
 }
 
 const SVGNS = 'http://www.w3.org/2000/svg';
-const LINE = '#ffffff';
 const LW = 0.06; // 線の太さ
 
 export function el(name, attrs = {}) {
@@ -62,16 +61,15 @@ export function el(name, attrs = {}) {
 
 export function drawCourt(svg) {
   const g = el('g', { class: 'court-lines' });
-  const line = { fill: 'none', stroke: LINE, 'stroke-width': LW };
+  const line = { class: 'court-line', 'stroke-width': LW };
   const { x: hx, y: hy } = COURT.hoop;
 
-  // 背景（コートの外）と床
+  // 床
   const vb = svg.viewBox.baseVal;
-  g.append(el('rect', { x: vb.x, y: vb.y, width: vb.width, height: vb.height, fill: '#cdbf9f' }));
-  g.append(el('rect', { x: 0, y: 0, width: 15, height: 14, fill: '#e8c896' }));
+  g.append(el('rect', { class: 'court-floor', x: vb.x, y: vb.y, width: vb.width, height: vb.height }));
 
   // 制限区域（ペイント）
-  g.append(el('rect', { x: 5.05, y: 0, width: 4.9, height: 5.8, fill: '#c98d52', ...line }));
+  g.append(el('rect', { x: 5.05, y: 0, width: 4.9, height: 5.8, ...line }));
 
   // フリースローサークル（下半分は実線、上半分は点線）
   g.append(el('path', { d: 'M 5.7 5.8 A 1.8 1.8 0 0 0 9.3 5.8', ...line }));
@@ -94,9 +92,9 @@ export function drawCourt(svg) {
   g.append(el('rect', { x: 0, y: 0, width: 15, height: 14, ...line, 'stroke-width': LW * 1.5 }));
 
   // バックボードとリング
-  g.append(el('line', { x1: 6.6, y1: 1.2, x2: 8.4, y2: 1.2, stroke: '#333', 'stroke-width': 0.1 }));
-  g.append(el('line', { x1: hx, y1: 1.2, x2: hx, y2: hy - 0.225, stroke: '#333', 'stroke-width': 0.05 }));
-  g.append(el('circle', { cx: hx, cy: hy, r: 0.225, fill: 'none', stroke: '#e8701a', 'stroke-width': 0.06 }));
+  g.append(el('line', { x1: 6.6, y1: 1.2, x2: 8.4, y2: 1.2, class: 'court-board', 'stroke-width': 0.1 }));
+  g.append(el('line', { x1: hx, y1: 1.2, x2: hx, y2: hy - 0.225, class: 'court-board', 'stroke-width': 0.05 }));
+  g.append(el('circle', { cx: hx, cy: hy, r: 0.225, class: 'court-hoop', 'stroke-width': 0.06 }));
 
   svg.append(g);
   return g;

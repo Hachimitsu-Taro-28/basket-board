@@ -351,9 +351,9 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
         transform: `translate(${p.x} ${p.y})`,
       });
       g.chain = p.chain;
-      g.append(el('circle', { r: p.team === 'none' ? 0.34 : 0.45 }));
+      g.append(el('circle', { class: 'halo', r: 0.65 }), el('circle', { r: 0.45 }));
       const txt = el('text', { y: 0.18, 'font-size': 0.5 });
-      txt.textContent = p.team === 'none' ? '?' : p.label ?? '?'; // 番号のない人は、コートの外で待っていた人など
+      txt.textContent = p.label ?? '?'; // 番号のない人は、コートの外で待っていた人など
       g.append(txt);
       if (p.chain === holder) g.append(el('circle', { class: 'ball-dot', cx: 0.4, cy: -0.4, r: 0.2 }));
       boardLayer.append(g);
