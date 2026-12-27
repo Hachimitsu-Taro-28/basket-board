@@ -272,6 +272,9 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
         swapRange: (X, Y, ...rest) => swapRange(own(X), own(Y), ...rest), frames: result.frames, fps,
       });
     },
+    // 番号を直すときに選べる番号：背番号と、いま付いている番号。背番号のないチームは 1〜12
+    choices: (team) => (shirts[team].length ? [...new Set([...shirts[team], ...chains.filter((c) => c.team === team && c.label != null).map((c) => c.label)])].sort((p, q) => p - q)
+      : Array.from({ length: 12 }, (_, i) => i + 1)),
     // 時刻 t より前に、同じチームで n 番だった人がいるか
     seenBefore: (chain, n, t) => sameTeam(chain).some((c) => c.label === n && c.pts[0].fi < frameAt(t)),
     // chain の番号を、最初から最後まで n にする → edits

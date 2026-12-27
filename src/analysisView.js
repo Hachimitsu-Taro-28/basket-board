@@ -421,8 +421,19 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     numBtn.classList.toggle('on', open);
     menuAsk.hidden = menuNums.hidden = !open;
     if (!open) return;
-    const { label } = state.selected;
-    showChoices('正しい番号は？', Array.from({ length: 12 }, (_, i) => i + 1).map((n) => ({ text: String(n), on: n === label, choose: () => askRange(n) })));
+    const { team, label } = state.selected;
+    showChoices('正しい番号は？', [
+      ...state.tracking.choices(team).map((n) => ({ text: String(n), on: n === label, choose: () => askRange(n) })),
+      { text: 'ほかの番号', wide: true, choose: () => askDigits('') },
+    ]);
+  }
+  // 並んでいない番号（読み違えた背番号や、一度も読めなかった背番号）を、数字のボタンで入れる。0〜99
+  function askDigits(typed) {
+    showChoices(typed === '' ? '番号を入れてください' : `番号：${typed}`, [
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 0].map((d) => ({ text: String(d), off: typed.length > 1, choose: () => askDigits(String(Number(typed + d))) })),
+      { text: '消す', off: typed === '', choose: () => askDigits(typed.slice(0, -1)) },
+      { text: '決める', main: true, off: typed === '', choose: () => askRange(Number(typed)) },
+    ], 'digits');
   }
   function askRange(n) {
     const c = state.selected, team = TEAM_NAME[c.team];
@@ -433,7 +444,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     const all = { text: '最初から最後まで', small: `${team}${c.label} をぜんぶ ${team}${n} に`, choose: () => fixAll(n) };
     // まだだれも使っていない番号なら、背番号に合わせるなど、ぜんぶ変えたいことが多い
     const list = state.tracking.seenBefore(c, n, video.currentTime) ? [some, all] : [all, some];
-    showChoices(`どの場面を ${team}${n} にしますか？`, list, true);
+    showChoices(`どの場面を ${team}${n} にしますか？`, list, 'range');
   }
   // 直す場面の時刻（to が null なら、最後まで）
   function spanText({ from, to }) {
@@ -441,13 +452,14 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     return b === null ? `${a} から先` : a === b ? `${a} のところ` : `${a} 〜 ${b} `;
   }
   // 押したボタンのすぐ下に、選ぶボタンを並べる
-  function showChoices(ask, list, range = false) {
+  function showChoices(ask, list, shape = '') {
     menuAsk.textContent = ask;
-    menuNums.classList.toggle('range', range);
-    menuNums.replaceChildren(...list.map(({ text, small, on, choose }) => {
+    menuNums.className = `fix-nums ${shape}`;
+    menuNums.replaceChildren(...list.map(({ text, small, on, off, wide, main: next, choose }) => {
       const b = document.createElement('button');
-      b.className = `btn${on ? ' on' : ''}`;
+      b.className = `btn${on ? ' on' : ''}${wide ? ' wide' : ''}${next ? ' primary' : ''}`;
       b.textContent = text;
+      b.disabled = !!off;
       if (small) b.append(Object.assign(document.createElement('small'), { textContent: small }));
       b.addEventListener('click', choose);
       return b;

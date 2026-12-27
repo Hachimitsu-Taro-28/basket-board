@@ -348,6 +348,10 @@ main.show-analysis #overlay { pointer-events: auto; cursor: pointer; }
 #fix-menu .fix-ref { background: var(--sub); color: var(--bg); border-color: var(--sub); }
 .fix-ask { margin: 2px 0 0; font-size: 14px; font-weight: 700; text-align: center; }
 .fix-nums { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.fix-nums .wide { grid-column: 1 / -1; }
+.fix-nums.digits { grid-template-columns: repeat(10, 1fr); }
+.fix-nums.digits .btn { grid-column: span 2; }
+.fix-nums.digits .btn:nth-last-child(-n + 2) { grid-column: span 5; }
 .fix-nums.range { grid-template-columns: 1fr; }
 .fix-nums.range .btn { flex-direction: column; gap: 1px; min-height: 54px; line-height: 1.25; }
 .fix-nums.range small { font-size: 12px; font-weight: 400; opacity: 0.75; }

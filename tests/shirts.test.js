@@ -189,3 +189,21 @@ test('one number is on the board only once: where the player is seen, not where 
   const sevens = tr.positionsAt(22 / 3).filter((p) => p.team === 'a' && p.label === 7);
   assert.deepEqual(sevens.map((p) => Math.round(p.x)), [12]);
 });
+
+test('the numbers to choose from are the shirts of the team and the numbers in use, or 1 to 12 without shirts', () => {
+  const first = buildTracks(standing(), calibration, teams, {});
+  assert.deepEqual(first.choices('a'), [7, 8]);
+  assert.deepEqual(first.choices('b'), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  const edits = Object.fromEntries(first.renumber(first.keyToChain.get('10:0'), 5));
+  assert.deepEqual(buildTracks(standing(), calibration, teams, edits).choices('a'), [5, 7, 8]);
+});
+
+test('number 0 can be given by hand, saved and opened again', () => {
+  const first = buildTracks(standing(), calibration, teams, {});
+  const edits = Object.fromEntries(first.renumber(first.keyToChain.get('10:0'), 0));
+  const again = buildTracks(standing(), calibration, teams, edits);
+  assert.equal(again.keyToChain.get('10:0').label, 0);
+  assert.deepEqual(again.choices('a'), [0, 7, 8]);
+  assert.match(again.numbers().list[10], /a0/);
+  assert.equal(buildTracks(standing(), calibration, teams, edits, again.numbers()).keyToChain.get('10:0').label, 0);
+});
