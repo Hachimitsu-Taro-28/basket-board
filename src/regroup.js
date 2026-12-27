@@ -17,12 +17,12 @@ const GIVE_UP = 10; // 手を続けても、損がまだこれより大きけれ
 export function regroup(list, s) {
   const size = Math.round(PART_SEC * s.fps), around = Math.round(AROUND_SEC * s.fps);
   let tracks = list.map((pts) => new Track(pts, s));
-  for (let f0 = 0, last = false; !last; f0 += size - 2 * around) {
+  for (let f0 = s.first, last = false; !last; f0 += size - 2 * around) {
     const f1 = Math.min(s.frames, f0 + size), here = [], rest = [];
     last = f1 === s.frames;
     for (const t of tracks) (t.pts[t.n - 1].fi >= f0 && t.pts[0].fi < f1 ? here : rest).push(t);
     // 区切りの端に近い所は、となりの区切りで調べる
-    const better = regroupPart(here.map((t) => cutPart(t, f0, f1, s)), s, { f0, f1, from: f0 ? f0 + around : 1, to: last ? f1 : f1 - around, around });
+    const better = regroupPart(here.map((t) => cutPart(t, f0, f1, s)), s, { f0, f1, from: f0 > s.first ? f0 + around : s.first + 1, to: last ? f1 : f1 - around, around });
     if (better) tracks = rest.concat(better.map((t) => new Track(backToWhole(t), s)));
   }
   return swapAll(tracks, s, 0, s.frames).map((t) => t.pts); // 区切りをまたぐ所が残っていれば直す

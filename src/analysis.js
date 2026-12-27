@@ -6,6 +6,7 @@
 import { torsoColor, shortsColor, torsoPalette, shortsPalette } from './colors.js';
 import { whoseNumber } from './hoops.js';
 import { oneAtATime, overlap } from './overlap.js';
+import { emptyFrames, framesIn } from './range.js';
 import { cutPatch, packDigits, readDigits } from './shirtReader.js';
 import { SMALL, chooseRim, courtCamera, followRing, guessRim, shrink, smallArea, watchRim, zoomArea } from './rimWatch.js';
 
@@ -98,15 +99,15 @@ async function detectSquare(see, ctx, area) {
 }
 
 // リングを探す。detectAll() は、いまの時刻のコートの範囲をAIに見せて { people, rims }（動画のpx）を返す。see(canvas) は、その絵をAIに見せる
-// → { x, y, m: リングの所での1mの長さ（px） }。見つからなければ null
-async function findRim({ v, see, calibration, detectAll, shouldStop }) {
+// from〜to：調べる範囲（秒）　→ { x, y, m: リングの所での1mの長さ（px） }。見つからなければ null
+async function findRim({ v, see, calibration, detectAll, shouldStop, from, to }) {
   const median = (list) => list.sort((a, b) => a - b)[list.length >> 1];
   const people = [], found = [];
   const ctx = newCanvas(LOOK_PX, LOOK_PX);
   let rim = null;
   for (const at of LOOKS) {
     if (shouldStop && shouldStop()) return null;
-    await seekTo(v, v.duration * at);
+    await seekTo(v, from + (to - from) * at);
     const all = await detectAll();
     people.push(...all.people);
     const guess = guessRim(people, calibration);
@@ -160,7 +161,7 @@ function watchRing({ see, fps, start }) {
 }
 
 // 表示中の動画とは別に、解析用の動画をこっそり用意する
-function openVideo(src) {
+export function openVideo(src) {
   const v = document.createElement('video');
   v.muted = true;
   v.playsInline = true;
@@ -175,7 +176,7 @@ function openVideo(src) {
   ready.catch(() => {}); // 失敗は、待ったときに伝える
   return { v, ready };
 }
-function closeVideo({ v }) {
+export function closeVideo({ v }) {
   v.removeAttribute('src');
   v.load();
   v.remove();
@@ -183,8 +184,9 @@ function closeVideo({ v }) {
 
 const SECOND = 3000; // ミリ秒。2つ目の動画がこの間に開けなければ、1つで進める
 
-// 解析する。onProgress({ done, total, secondsLeft })。shouldStop() が true になったら途中でやめる
-export async function analyzeVideo({ src, detector, calibration, fps = 3, onProgress, shouldStop }) {
+// 解析する。range：調べる範囲 { from, to }（秒。null なら動画全体）
+// onProgress({ done, total, secondsLeft })。shouldStop() が true になったら途中でやめる
+export async function analyzeVideo({ src, detector, calibration, fps = 3, range = null, onProgress, shouldStop }) {
   // 動画は2つ開き、片方のコマをAIが調べている間に、もう片方を次のコマへ進めておく
   const opened = [openVideo(src), openVideo(src)], ai = oneAtATime();
   // 絵をAIに見せる。絵はその場でAIに渡す形にするので、答えを待つ間に描きかえてよい（「速い」「正確」は、順番が来るまでそのままにしておく）
@@ -202,15 +204,15 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
     const rimsOf = (list) => list.map((r) => ({ ...r, x: r.x + roi.x, y: r.y + roi.y }));
 
     const ring = detector.hoops ? await findRim({
-      v, see, calibration, shouldStop,
+      v, see, calibration, shouldStop, from: range?.from ?? 0, to: range?.to ?? duration,
       detectAll: async () => { draw(first); const { people, rims } = await see(first.ctx.canvas); return { people: people.map(boxOf), rims: rimsOf(rims) }; },
     }) : null;
     const watch = ring && watchRing({ see, fps, start: ring });
 
     const second = await Promise.race([opened[1].ready.catch(() => null), new Promise((done) => { setTimeout(done, SECOND, null); })]);
-    const total = Math.floor(duration * fps) + 1;
-    const timeOf = (k) => Math.min(k / fps, Math.max(0, duration - 0.05));
-    const frames = [];
+    const { first: skip, last } = framesIn(range, duration, fps), total = last - skip + 1; // skip：調べない、前のコマの数
+    const timeOf = (k) => Math.min((skip + k) / fps, Math.max(0, duration - 0.05));
+    const frames = emptyFrames(skip, fps);
     const started = performance.now();
 
     // 1コマ分の記録。ctx はAIに見せた絵
@@ -265,7 +267,7 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
     // hoops：ボールと審判も調べた結果（前の版の結果や「速い」「正確」には無い）
     // rim：リングの場所（見つからなければ null。前の版の結果には無い）。コマごとの rim は、カメラが動いてそこからずれたときだけ
     const extra = detector.hoops ? { hoops: true, rim: ring && [Math.round(ring.x), Math.round(ring.y)] } : {};
-    return { version: 3, fps, duration, videoW: vw, videoH: vh, roi, ...extra, frames };
+    return { version: 3, fps, duration, videoW: vw, videoH: vh, roi, ...extra, ...(skip ? { first: skip } : {}), frames };
   } finally {
     opened.forEach(closeVideo);
   }

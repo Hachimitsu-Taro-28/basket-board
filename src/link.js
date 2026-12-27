@@ -231,7 +231,7 @@ function learnColors(tracks, all, samples) {
 }
 
 // ---------- つなぎ方の点数 ----------
-function scoring({ frames, fps }, people) {
+function scoring({ frames, fps, first = 0 }, people) {
   const last = people.length - 1;
   const boxes = frames.map((f) => f.dets.map((d) => d.b));
   const ends = (d) => (d.edge ? APPEAR_EDGE : APPEAR);
@@ -256,9 +256,10 @@ function scoring({ frames, fps }, people) {
 
   return {
     fps,
+    first, // 調べた最初のコマ
     frames: people.length,
     look: null,
-    start: (d) => (d.fi === 0 ? 0 : ends(d)),
+    start: (d) => (d.fi === first ? 0 : ends(d)),
     end: (d) => (d.fi === last ? 0 : ends(d)),
     // a の次が b だとしたときの点数。z は a の1つ前（動きの向きを見る。なければ null）
     link(z, a, b) {

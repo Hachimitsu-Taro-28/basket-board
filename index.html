@@ -78,6 +78,15 @@
   <dialog id="analyze-dialog">
     <h2>AIで選手を見つける</h2>
     <div id="an-setup">
+      <p class="label">調べる範囲</p>
+      <div class="seg" id="an-part">
+        <button data-v="all" class="on">動画全体</button>
+        <button data-v="part">一部だけ</button>
+      </div>
+      <div id="an-range" hidden>
+        <label data-end="from"><canvas></canvas><span>はじめ <b></b></span><input type="range" min="0" step="1"></label>
+        <label data-end="to"><canvas></canvas><span>おわり <b></b></span><input type="range" min="0" step="1"></label>
+      </div>
       <p class="label">使うAI</p>
       <div class="seg" id="an-quality">
         <button data-v="hoops" class="on">バスケ専用</button>
@@ -292,6 +301,8 @@
   <footer class="player">
     <button id="play" class="btn round" disabled aria-label="再生">▶</button>
     <div class="seek-wrap">
+      <div id="seek-before" class="seek-unseen" hidden></div>
+      <div id="seek-after" class="seek-unseen" hidden></div>
       <div id="seek-range" hidden></div>
       <input id="seek" type="range" min="0" max="0" step="0.01" value="0" disabled>
     </div>

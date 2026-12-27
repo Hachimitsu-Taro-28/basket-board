@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findShots } from '../src/shotFinder.js';
+import { emptyFrames } from '../src/range.js';
 import { BACK, SIDE } from './camera.js';
 
 const close = (a, b, d, note) => assert.ok(Math.abs(a - b) <= d, `${note || ''} ${a} ≠ ${b}`);
@@ -24,7 +25,8 @@ function thrown(from, t, fly, { through = false, s = 0.6, hold = 0.7 } = {}) {
 // balls：thrown か、[x, y, 高さ, 自信]（ずっとそこに見えるもの）を返す関数の並び
 // frame：コマ → 足すもの（net・rb など。rb は [x, y, 高さ, 自信] の並び）、shift：コマ → カメラが動いた分（px）
 // rim：結果に入れるリングの場所（true はカメラに映った所、false は記録なし）
-function play({ sec = 8, fps = 3, people, balls = [], frame = {}, shift = () => [0, 0], cam = BACK, rim = true, hidden = [], edits }) {
+// skip：動画のこのコマから後だけを調べたことにする（答えの時刻と枠の番号は、調べ始めから数えたものに直す）
+function play({ sec = 8, fps = 3, people, balls = [], frame = {}, shift = () => [0, 0], cam = BACK, rim = true, hidden = [], edits, skip = 0 }) {
   const n = Math.round(sec * fps) + 1;
   const inVideo = ([x, y, z, s], [dx, dy]) => { const p = cam.project(x, y, z); return [Math.round(p.x + dx), Math.round(p.y + dy), s]; };
   const frames = Array.from({ length: n }, (_, i) => {
@@ -46,6 +48,14 @@ function play({ sec = 8, fps = 3, people, balls = [], frame = {}, shift = () => 
   });
   const result = { fps, hoops: true, frames, ...(rim !== false ? { rim: rim === true ? [Math.round(cam.RIM.x), Math.round(cam.RIM.y)] : rim } : {}) };
   const tracking = { chains, visible: (c) => !hidden.includes(c.name) };
+  if (skip) {
+    result.first = skip;
+    result.frames = [...emptyFrames(skip, fps), ...frames.map((f) => ({ ...f, t: f.t + skip / fps }))];
+    for (const c of chains) {
+      for (const p of c.pts) { p.fi += skip; p.key = `${p.fi}:${p.di}`; p.t += skip / fps; }
+      c.start += skip / fps; c.end += skip / fps;
+    }
+  }
   const byKey = new Map(chains.flatMap((c) => c.pts.map((p) => [p.key, c.name])));
   return findShots(result, tracking, cam.calibration, edits).map((s) => ({ ...s, who: byKey.get(s.by) }));
 }
@@ -263,6 +273,14 @@ test('something that looks like a ball only now and then, but always on the same
   const bolt = (every) => (now) => (Math.round(now * 3) % every === 0 ? [HOOP.x - 0.1, HOOP.y, HOOP.z + 0.3, 0.35] : null);
   assert.deepEqual(play({ sec: 40, people: FIVE, balls: [bolt(11)] }), []); // 11コマに1回（9%）
 });
+test('when only a part of the video was looked at, the part before it does not count', () => {
+  const people = { A: FIVE.A, D: FIVE.D };
+  assert.deepEqual(play({ sec: 30, people, skip: 900, balls: [(t) => (Math.round(t * 3) % 6 === 0 ? [7.5, 1.6, 3.2, 0.5] : null)] }), []); // 時々、同じ所がボールに見える
+  const [s] = play({ people, skip: 900, balls: [thrown(FIVE.A.at, 3.1, 1.1)] });
+  assert.equal(s.who, 'A');
+  close(s.t, 303.1, 0.15);
+});
+
 test('something that always looks like a ball is no shot when it now and then looks clearer', () => {
   const lamp = (t) => (Math.round(t * 3) % 2 ? [8.2, 1.6, 3.3, Math.round(t * 3) % 15 === 7 ? 0.55 : 0.32] : null);
   assert.deepEqual(play({ sec: 20, people: FIVE, balls: [lamp] }), []);

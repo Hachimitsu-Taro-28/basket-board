@@ -1,5 +1,6 @@
 // 画面（準備・手直し・分析）の切り替え、準備の4つの手順、「表示」と「残した場面」のメニュー
 // どの画面で何を出すかは、body の data-screen を見て style.css が決める
+import { rangeText } from './range.js';
 import { canOpen, screenAfterLoad, stepStates } from './screenRules.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,6 +18,15 @@ export function setupMenu(btn, panel) {
   }, true);
   close();
   return { close };
+}
+
+// 再生バーの、解析していない所。part：調べた範囲（動画全体なら null）
+function showUnseen(part, duration) {
+  const ends = [['seek-before', part ? part.from / duration : 0], ['seek-after', part ? 1 - part.to / duration : 0]];
+  for (const [id, wide] of ends) {
+    $(id).hidden = wide < 0.005;
+    $(id).style.width = `${wide * 100}%`;
+  }
 }
 
 export function setupScreens({ main, calibration, analysis, sceneView }) {
@@ -81,7 +91,7 @@ export function setupScreens({ main, calibration, analysis, sceneView }) {
     const notes = [
       videoName ?? '撮影した動画を開く',
       calibration.ready ? `${calibration.points.length}点` : 'コートの目印を4点タップ',
-      has ? `1秒に${analysis.result.fps}回` : '選手の位置を見つける',
+      has ? `${analysis.part ? `${rangeText(analysis.part)}　` : ''}1秒に${analysis.result.fps}回` : '選手の位置を見つける',
       analysis.teamsReady ? '赤・青を登録済み' : '赤と青を1人ずつタップ',
     ];
     steps.forEach((el, i) => {
@@ -95,6 +105,7 @@ export function setupScreens({ main, calibration, analysis, sceneView }) {
       (act.querySelector('input') || act).disabled = states[i] === 'off' || busy();
     });
 
+    showUnseen(has ? analysis.part : null, analysis.result?.duration);
     $('steps').hidden = busy(); // 途中は、その作業の案内だけを出す
     $('display-open').disabled = busy();
     $('board-pick').hidden = !has || busy();

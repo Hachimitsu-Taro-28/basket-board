@@ -1,6 +1,7 @@
 // 試合のまとめ：1試合分の数字とシュート図を、印刷する1枚（A4横）の絵にする（画面には触らない部分）
 // 白黒で印刷しても分かるように、入った＝○・外れた＝× とし、チームは色のほかに「赤」「青」の文字でも示す
 import { COURT, courtPolylines } from './court.js';
+import { rangeText } from './range.js';
 import { labelSpots } from './shotLabels.js';
 import { isRestUnsure, isUnsure, shotStats } from './shots.js';
 import { statColumns } from './statColumns.js';
@@ -20,8 +21,8 @@ const text = (x, y, size, content, more = {}) => tag('text', { x, y, 'font-size'
 const rule = (x0, y0, x1, y1, more = {}) => tag('path', { d: `M${x0},${y0}L${x1},${y1}`, stroke: LINE, 'stroke-width': 0.25, ...more });
 const BOLD = { 'font-weight': 700 };
 
-// plays：動画全体の、シュートとボールを失った場面　rule：点の数え方（shots.js の POINTS）→ SVG の文字列
-export function summarySheet({ plays, rule: points }) {
+// plays：動画全体の、シュートとボールを失った場面　rule：点の数え方（shots.js の POINTS）　part：動画の一部だけを調べたときの範囲 → SVG の文字列
+export function summarySheet({ plays, rule: points, part = null }) {
   const { rows, totals, hasFt } = shotStats(plays, points), unsure = unsureCount(plays);
   const inside = [
     tag('rect', { width: SHEET.w, height: SHEET.h, fill: '#fff' }),
@@ -29,7 +30,7 @@ export function summarySheet({ plays, rule: points }) {
     tables(rows, totals, columnsOf(points, hasFt)),
     note('よかったこと', LEFT), note('次に直すこと', LEFT + 95),
     ...['a', 'b'].map((team, i) => chart(team, plays, totals[team], CHART.top[i])),
-    text(LEFT, 205, 2.6, `動画から自動で数えたものです。${unsure ? `まだ確かめていない所が${unsure}か所あります。` : ''}`, { fill: SUB }),
+    text(LEFT, 205, 2.6, `${part ? `動画の${rangeText(part)}を、` : '動画から'}自動で数えたものです。${unsure ? `まだ確かめていない所が${unsure}か所あります。` : ''}`, { fill: SUB }),
   ];
   return tag('svg', {
     xmlns: 'http://www.w3.org/2000/svg', viewBox: `0 0 ${SHEET.w} ${SHEET.h}`,

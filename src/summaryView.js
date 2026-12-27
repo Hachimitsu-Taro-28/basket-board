@@ -9,7 +9,7 @@ export function setupSummary({ analysis, ui }) {
   let image = null; // 画像のファイル（共有メニューは、押してすぐでないと出せないので、開いたときに作っておく）
 
   ui.open.addEventListener('click', async () => {
-    const svg = summarySheet({ plays: [...analysis.shotList, ...analysis.lossList], rule: POINTS[analysis.pointRule] });
+    const svg = summarySheet({ plays: [...analysis.shotList, ...analysis.lossList], rule: POINTS[analysis.pointRule], part: analysis.part });
     ui.sheet.innerHTML = svg;
     image = null;
     ui.share.disabled = true;

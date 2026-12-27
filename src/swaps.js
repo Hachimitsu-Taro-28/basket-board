@@ -194,7 +194,7 @@ function meetings(count, moveGain, slack) {
 export function improve(list, s) {
   let tracks = list.map((pts) => new Track(pts, s));
   const size = Math.round(CHUNK_SEC * s.fps);
-  for (let f = 0; f < s.frames; f += Math.ceil(size / 2)) {
+  for (let f = s.first; f < s.frames; f += Math.ceil(size / 2)) {
     const here = [], rest = [];
     for (const t of tracks) (t.pts[0].fi < f + size && t.pts[t.n - 1].fi >= f ? here : rest).push(t);
     tracks = rest.concat(swapAll(here, s, f, f + size));

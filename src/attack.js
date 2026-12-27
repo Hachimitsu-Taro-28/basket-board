@@ -10,7 +10,7 @@ const AROUND = 1.3; // 秒。前後のこの時間でならす（少しの間だ
 const IN_PLAY = 13; // m。リングからこれより遠い人は数えない
 
 // → (t) => t 秒の値（1：はっきり a が攻めている、−1：はっきり b が攻めている、0：分からない）
-export function attackSide({ frames, fps }, tracking) {
+export function attackSide({ frames, fps, first = 0 }, tracking) {
   const people = frames.map(() => ({ a: [], b: [] }));
   for (const chain of tracking.chains) {
     if (!isPlayer(chain, tracking)) continue;
@@ -21,7 +21,8 @@ export function attackSide({ frames, fps }, tracking) {
   }
   const now = people.map(oneFrame), wide = Math.round(AROUND * fps);
   const smooth = now.map((_, i) => {
-    const near = now.slice(Math.max(0, i - wide), i + wide + 1);
+    if (i < first) return 0; // 調べていない所
+    const near = now.slice(Math.max(first, i - wide), i + wide + 1);
     return near.reduce((sum, v) => sum + v, 0) / near.length;
   });
   return (t) => smooth[Math.max(0, Math.min(smooth.length - 1, Math.round(t * fps)))] ?? 0;

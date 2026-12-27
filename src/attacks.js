@@ -24,7 +24,7 @@ const TEAMS = ['a', 'b'];
 // → 時刻順の [{ team, t0, t1, shots: その間のシュート, end }]
 //   end：'in' 入った・'out' 外れて相手へ・'lost' シュートで終わらずに相手へ・'stop' 動画がそこで終わった
 //   'lost' には、held（最後に持っていた時刻）・taken（相手が持った時刻。なければ null）・mark（手で決めたもの。なければ undefined）も付く
-export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
+export function splitAttacks({ frames, fps, first = 0 }, runs, shots, sideAt, marks = []) {
   const n = frames.length;
   if (!n) return [];
   const at = (t) => Math.max(0, Math.min(n - 1, Math.round(t * fps)));
@@ -69,7 +69,8 @@ export function splitAttacks({ frames, fps }, runs, shots, sideAt, marks = []) {
   // ---------- 2. 1回ずつに切る ----------
   const pieces = [];
   attacking.forEach((k, f) => {
-    if (!f || k !== attacking[f - 1] || (landed.has(f) && gives(landed.get(f)))) pieces.push({ team: TEAMS[k], t0: f / fps, shots: [], runs: [], looks: 0 });
+    if (f < first) return; // 調べていない所
+    if (f === first || k !== attacking[f - 1] || (landed.has(f) && gives(landed.get(f)))) pieces.push({ team: TEAMS[k], t0: f / fps, shots: [], runs: [], looks: 0 });
     const p = pieces[pieces.length - 1];
     p.t1 = (f + 1) / fps;
     if (!waiting[f] && f / fps - p.t0 > SETTLE - EPS) p.looks += (k ? -side[f] : side[f]) / fps;

@@ -9,6 +9,7 @@
 import { linkPlayers } from './link.js';
 import { fixNumber, renumber } from './numberFix.js';
 import { giveNumbers } from './numbers.js';
+import { lookedCount } from './range.js';
 
 const TEAM_SIZE = 5; // コートに出るのは1チーム5人まで
 const UNSURE = 0.5; // チームのはっきり度がこれより小さい人は、色で決めきれていない（目で付けた正解では、0.75以上の人に間違いはなかった）
@@ -86,11 +87,11 @@ function teamSizeOf(players, frames) {
 
 // 3対3・4対4で、人数を超えている間だけ短く見つかった人（隠れた人の半身や、重なった2人をまとめた枠を、もう1人とみたもの）。
 // 短い人から順に外し、そのつど数え直す。色を登録した人と、手で直した人は外さない
-function findExtras(players, size, frames, fps) {
-  const extras = new Set(), longest = Math.min(EXTRA.sec, (EXTRA.part * frames) / fps);
+function findExtras(players, size, result, fps) {
+  const extras = new Set(), longest = Math.min(EXTRA.sec, (EXTRA.part * lookedCount(result)) / fps);
   if (size >= TEAM_SIZE) return extras;
   for (const team of ['a', 'b']) {
-    const mates = players.filter((c) => c.team === team), count = new Array(frames).fill(0);
+    const mates = players.filter((c) => c.team === team), count = new Array(result.frames.length).fill(0);
     const add = (c, n) => { for (let f = c.pts[0].fi; f <= c.pts[c.pts.length - 1].fi; f++) count[f] += n; }; // 隠れて見えない間も、いるとみる
     for (const c of mates) add(c, 1);
     for (const c of [...mates].sort((p, q) => p.pts.length - q.pts.length)) {
@@ -209,7 +210,7 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
   }
   // とても短くしか見つからなかった人と、1チームの人数を超えている余分な人は、見間違いとして出さない
   const longEnough = (c) => c.edited || c.pts.length >= minPts, players = chains.filter(longEnough);
-  const size = teamSizeOf(players, result.frames.length), extras = findExtras(players, size, result.frames.length, fps);
+  const size = teamSizeOf(players, result.frames.length), extras = findExtras(players, size, result, fps);
   const visible = (c) => longEnough(c) && !extras.has(c);
 
   // ---------- 2. 番号を付ける（背番号。分からなければ、同じ時間に重ならない範囲で、小さい番号から使い回す）----------

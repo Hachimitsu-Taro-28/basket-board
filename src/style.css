@@ -375,7 +375,14 @@ dialog h2 { margin: 0 0 8px; font-size: 20px; }
 dialog .label { margin: 14px 0 6px; font-weight: 700; }
 dialog .note { font-size: 14px; color: var(--sub); line-height: 1.6; }
 dialog [hidden] { display: none; }
-#an-estimate { margin: 14px 0 0; }
+/* 調べる範囲のはじめとおわり：左に絵、右に時刻とつまみ */
+#an-range { display: grid; gap: 4px; margin-top: 8px; }
+#an-range label { display: grid; grid-template-columns: 100px 1fr; column-gap: 14px; align-items: end; }
+#an-range canvas { grid-row: span 2; width: 100px; background: var(--ink); align-self: center; }
+#an-range b { font-size: 17px; font-variant-numeric: tabular-nums; }
+#an-range input { width: 100%; height: 44px; margin: 0; accent-color: var(--ink); }
+#an-estimate { margin: 12px 0 0; }
+#an-setup :is(.note, .credit) { margin: 8px 0 0; }
 #an-quality-note { margin: 6px 0 0; font-size: 14px; color: var(--sub); }
 dialog .credit { font-size: 12px; color: var(--sub); line-height: 1.5; }
 #an-status { line-height: 1.6; }
@@ -398,6 +405,14 @@ progress { width: 100%; height: 14px; accent-color: var(--ink); }
   background: var(--pick); pointer-events: none;
 }
 #seek-range[hidden] { display: none; }
+/* 動画の一部だけを解析したときの、調べていない所 */
+.seek-unseen {
+  position: absolute; top: 50%; height: 18px; transform: translateY(-50%); pointer-events: none;
+  background: repeating-linear-gradient(-45deg, var(--line) 0 1px, transparent 1px 6px);
+}
+.seek-unseen[hidden] { display: none; }
+#seek-before { left: 0; }
+#seek-after { right: 0; }
 #time {
   font-variant-numeric: tabular-nums;
   min-width: 110px;

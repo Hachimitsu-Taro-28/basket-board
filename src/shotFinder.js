@@ -5,6 +5,7 @@
 // 飛び方だけでは決まらないことも多いので、ボールの持ち主と、どちらのチームの攻撃か（試合の流れと、選手の並び方）も合わせて見る。
 import { attackSide } from './attack.js';
 import { buildPossession } from './possession.js';
+import { lookedCount } from './range.js';
 import { NET_HIDDEN, RIM, courtCamera } from './rimWatch.js';
 import { distToRim, isPlayer, longest, shortest, zoneAt } from './shots.js';
 
@@ -76,7 +77,7 @@ export function findShots(result, tracking, calibration, edits = {}) {
 
 // コマごとの、見えたボール { x, y, s }。全体の絵と拡大した絵で見つけたものを合わせ、カメラが動いた分を戻して、
 // いつも同じ所に見えるものを除く
-function seenBalls({ frames, moved, cam }) {
+function seenBalls({ frames, first, moved, cam }) {
   const near = SAME_BALL * cam.m, spot = SAME_SPOT * cam.m;
   const list = frames.map((f, i) => {
     const out = (f.balls || []).map(([x, y, s]) => ({ i, x, y, s }));
@@ -95,7 +96,7 @@ function seenBalls({ frames, moved, cam }) {
     if (!cells.has(key)) cells.set(key, []);
     cells.get(key).push(b);
   }
-  const enough = Math.max(ALWAYS_MIN, frames.length * ALWAYS_THERE);
+  const enough = Math.max(ALWAYS_MIN, lookedCount({ frames, first }) * ALWAYS_THERE);
   // その場所にいつも見えているものの、はっきり度（いつも見えているものがなければ 0）
   const usualAt = (x, y) => {
     const there = new Map(); // コマ → そこに見えた、いちばんはっきりしたもの

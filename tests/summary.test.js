@@ -6,7 +6,7 @@ import { SHEET, summarySheet } from '../src/summary.js';
 
 const shot = (team, label, made, zone = 'in', more = {}) => ({ team, label, made, zone, sure: true, x: 5, y: 5, ...more });
 const lost = (team, label, credit = { kind: 'stl', team: null, label: null, sure: true }) => ({ team, label, lost: true, sure: true, credit });
-const sheet = (plays, rule = POINTS.normal) => summarySheet({ plays, rule });
+const sheet = (plays, rule = POINTS.normal, part = null) => summarySheet({ plays, rule, part });
 // 絵の中の文字 [{ x, y, text }]
 const texts = (svg) => [...svg.matchAll(/<text x="([\d.-]+)" y="([\d.-]+)"[^>]*>([^<]*)<\/text>/g)].map(([, x, y, text]) => ({ x: +x, y: +y, text }));
 const count = (svg, cls) => svg.split(`class="${cls}"`).length - 1;
@@ -81,4 +81,9 @@ test('a two-digit rebound total does not run into the free throws beside it', ()
   const svg = sheet([...plays, ...Array.from({ length: 12 }, () => shot('a', 1, true, 'ft'))]);
   const y = texts(svg).find((t) => t.text === '赤 合計').y, at = (text) => texts(svg).find((t) => t.y === y && t.text === text).x;
   assert.ok(at('24(攻24)') - at('12/12') > 3.9 * 0.62 * 7); // 太字の数字1つは、文字の大きさの約0.62倍
+});
+
+test('the sheet says which part of the video was counted', () => {
+  assert.ok(sheet([]).includes('動画から自動で数えたものです。'));
+  assert.ok(sheet([], POINTS.normal, { from: 45, to: 105 }).includes('動画の0:45〜1:45を、自動で数えたものです。'));
 });

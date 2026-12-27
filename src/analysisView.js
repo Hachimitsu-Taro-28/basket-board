@@ -11,6 +11,8 @@ import { findLosses, withTeams } from './losses.js';
 import { findShots } from './shotFinder.js';
 import { POINTS, mergeShots } from './shots.js';
 import { labToRgb } from './colors.js';
+import { framesIn, partOf, rangeText, wasLooked } from './range.js';
+import { setupRange } from './rangeView.js';
 import { fmtDuration } from './saveFile.js';
 
 const $ = (id) => document.getElementById(id);
@@ -51,6 +53,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   const boxesBtn = $('boxes-toggle');
   const quality = setupSeg($('an-quality'), 'hoops', () => updateEstimate());
   const fps = setupSeg($('an-fps'), '3', () => updateEstimate());
+  const range = setupRange({ video, box: $('an-range'), onChange: () => updateEstimate() });
+  const part = setupSeg($('an-part'), 'all', (v) => { if (v === 'part') range.open(); else range.close(); updateEstimate(); });
 
   let onPick = null; // 分析で人をタップしたとき（無効・チーム不明の人も）
   let onTeamsDone = null; // チーム色の登録が済んだとき
@@ -94,8 +98,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   // ================= 解析（段階③） =================
   function updateEstimate() {
     $('an-quality-note').textContent = AI_NOTE[quality.get()];
-    const n = Math.floor((video.duration || 0) * Number(fps.get())) + 1;
-    $('an-estimate').textContent = `調べる枚数：${n}枚（動画 ${fmtTime(video.duration || 0)}）`;
+    const duration = video.duration || 0, chosen = range.get(), { first, last } = framesIn(chosen, duration, Number(fps.get()));
+    $('an-estimate').textContent = `調べる枚数：${last - first + 1}枚（動画 ${fmtTime(duration)}${chosen ? `のうち ${fmtTime(chosen.to - chosen.from)}` : ''}）`;
   }
 
   openBtn.addEventListener('click', () => {
@@ -105,10 +109,13 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     video.pause();
     $('an-setup').hidden = false;
     $('an-run').hidden = true;
+    part.set('all');
+    range.close();
     updateEstimate();
     dialog.showModal();
   });
   $('an-cancel').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', () => range.close());
   dialog.addEventListener('cancel', (e) => { if (state.running) e.preventDefault(); });
   $('an-stop').addEventListener('click', () => {
     if (!state.running) { dialog.close(); return; }
@@ -116,6 +123,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   });
 
   $('an-start').addEventListener('click', async () => {
+    const chosen = range.get();
+    range.close(); // 絵を取るために開いた動画を閉じてから、解析の動画を開く
     $('an-setup').hidden = true;
     $('an-run').hidden = false;
     $('an-stop').textContent = '中止';
@@ -147,6 +156,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
         detector,
         calibration,
         fps: Number(fps.get()),
+        range: chosen,
         shouldStop: () => state.stop,
         onProgress: ({ done, total, secondsLeft }) => {
           bar.value = done / total;
@@ -166,6 +176,8 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
         state.undo = [];
         state.selected = null;
         state.show = true;
+        const looked = partOf(result);
+        if (looked) video.currentTime = looked.from; // 選手が見つかっている所で、色を登録してもらう
         recompute();
         startPicking(); // 続けてチーム色の登録へ
       }
@@ -286,6 +298,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     const m = overlay.getScreenCTM();
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
     const frame = frameAt(video.currentTime);
+    if (!wasLooked(state.result, video.currentTime)) { flash(`ここは解析していません。${rangeText(partOf(state.result))}の間で登録してください。`); return; }
     let best = null, bestScore = Infinity, at = null;
     frame.dets.forEach((d, di) => {
       const [x0, y0, x1, y1] = d.b;
@@ -317,7 +330,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
   function frameAt(t) {
     const r = state.result;
     const i = Math.max(0, Math.min(r.frames.length - 1, Math.round(t * r.fps)));
-    return { ...r.frames[i], fi: i };
+    return { ...r.frames[i], fi: i, ...(wasLooked(r, t) ? {} : { dets: [] }) };
   }
 
   // ================= 表示 =================
@@ -724,6 +737,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       update();
     },
     get result() { return state.result; },
+    get part() { return state.result && partOf(state.result); }, // 動画の一部だけを調べたときの範囲（全体なら null）
     get tracking() { return state.tracking; },
     get possession() { return state.possession; },
     get teams() { return state.teams; },

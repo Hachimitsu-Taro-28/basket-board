@@ -2,6 +2,7 @@
 //
 // AIは、ボールが体で隠れると見失う。そこで「次の人が持っているのを見るまでは、前の人が持ち続けている」とみなす。
 // 1コマだけの見間違いで持ち主が入れ替わらないよう、動画全体を通していちばんつじつまの合う順番を選ぶ。
+import { lookedCount } from './range.js';
 import { isPlayer, placeOf, playerOf, releasedAt } from './shots.js';
 
 // 手がかりの強さ [AIの自信がこれ以上なら, 強さ]。持ち主の分かっている動画で、正しい人と別の人に出た回数を数えて決めた。
@@ -30,7 +31,8 @@ const samePlayer = (a, b) => playerOf(a) === playerOf(b);
 const strength = (table, sure = 0) => table.find(([least]) => sure >= least)?.[1] ?? 0;
 
 // いつも同じ所に見える「ボール」（看板や、座っている人の頭など）を除いた、コマごとのボール
-function movingBalls(frames, videoW = 1000) {
+function movingBalls(result) {
+  const { frames, videoW = 1000 } = result;
   const cell = (v) => Math.round((v * 200) / videoW), seen = new Map(); // 画面の幅の0.5%ごとのマス → 見えたコマ
   const around = ([x, y]) => [-1, 0, 1].flatMap((i) => [-1, 0, 1].map((j) => `${cell(x) + i},${cell(y) + j}`));
   frames.forEach((f, i) => (f.balls || []).forEach(([x, y]) => {
@@ -38,7 +40,7 @@ function movingBalls(frames, videoW = 1000) {
     if (!seen.has(at)) seen.set(at, new Set());
     seen.get(at).add(i);
   }));
-  const often = Math.max(8, frames.length * 0.12);
+  const often = Math.max(8, lookedCount(result) * 0.12);
   return frames.map((f) => (f.balls || []).filter((b) => around(b).reduce((n, at) => n + (seen.get(at)?.size ?? 0), 0) <= often));
 }
 
@@ -71,7 +73,7 @@ export function buildPossession(result, tracking, edits = {}, shots = null) {
   // ---------- 1. 各時刻の、選手ごとの手がかり ----------
   const hints = frames.map(() => new Map()); // 選手（何人目か）→ { v: 強さ, shot: シュートの姿勢か, at: その時の位置 }
   const manual = [];
-  const balls = movingBalls(frames, result.videoW);
+  const balls = movingBalls(result);
   const clear = balls.map((list) => list.some((b) => b[2] >= CLEAR));
   const nobody = balls.map((list, i) => (clear[i] ? LOOSE : list.some((b) => strength(BALL_HIGH, b[2])) ? 0 : -HIDDEN));
   chains.forEach((c, k) => c.pts.forEach((p, i) => {

@@ -1,6 +1,7 @@
 // 場面の分析：場面を選んで、その間の選手ごとの数字（表）と、動いた線・ヒートマップ（作戦盤）を出す
 // （「スタッツ」を選んでいる間の表と印は shotView.js）
 import { el } from './court.js';
+import { rangeText, wasLooked } from './range.js';
 import { ballStats } from './possession.js';
 import { normalizeScene, initialScene, collectTracks, computeStats, heatGrid, pathParts } from './sceneStats.js';
 import { cell, createStatsTable, drawTotals, playerName } from './statsTable.js';
@@ -105,10 +106,15 @@ export function setupSceneView({ video, board, seekRange, analysis, shots, ui, o
   }
 
   const drawTable = createStatsTable(ui.table, toggleSelect);
+  function emptyText() {
+    const { result, part } = analysis, s = st.scene;
+    if (part && s && !wasLooked(result, s.t0) && !wasLooked(result, s.t1)) return `ここは解析していません。${rangeText(part)}の間を選んでください。`;
+    return 'この場面には、作戦盤に出ている選手がいません。';
+  }
   function renderTable() {
     if (st.draw !== 'shots') analysis.setHighlight(st.open ? st.selected : null); // シュートの間は、shotView が決める
     const rows = st.stats?.rows ?? [];
-    drawTable({ rows, columns: COLUMNS, selected: st.selected, empty: 'この場面には、作戦盤に出ている選手がいません。' });
+    drawTable({ rows, columns: COLUMNS, selected: st.selected, empty: emptyText() });
     const total = (team) => (rows.some((r) => r.team === team) ? `${Math.round(st.stats.totals[team].distance)} m` : '');
     drawTotals(ui.totals, { a: total('a'), b: total('b') });
   }
