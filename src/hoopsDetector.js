@@ -41,14 +41,20 @@ export async function loadHoopsDetector({ onProgress } = {}) {
   const small = document.createElement('canvas');
   small.width = small.height = SIZE;
   const ctx = small.getContext('2d', { willReadFrequently: true });
-  const input = new Float32Array(3 * SIZE * SIZE);
+  const spare = []; // AIに渡す絵の入れ物。使い終わったら、次に使い回す
 
-  async function run(session, source, w, h) {
+  // source をAIに渡す形にして、AIを動かす関数を返す（ほかの絵を調べている間に、次の絵を用意しておける）
+  function prepare(session, source, w, h) {
+    const input = spare.pop() ?? new Float32Array(3 * SIZE * SIZE);
+    ctx.clearRect(0, 0, SIZE, SIZE); // 絵に空いた所があるとき、前の絵が残らないように
     ctx.drawImage(source, 0, 0, SIZE, SIZE);
     const { data } = ctx.getImageData(0, 0, SIZE, SIZE);
     for (let i = 0, n = SIZE * SIZE; i < n; i++) for (let c = 0; c < 3; c++) input[c * n + i] = (data[i * 4 + c] / 255 - MEAN[c]) / STD[c];
-    const out = await session.run({ input: new ort.Tensor('float32', input, [1, 3, SIZE, SIZE]) });
-    return readPeople(out.labels.data, out.dets.data, out.labels.dims[2], w, h);
+    return async () => {
+      const out = await session.run({ input: new ort.Tensor('float32', input, [1, 3, SIZE, SIZE]) });
+      spare.push(input);
+      return readPeople(out.labels.data, out.dets.data, out.labels.dims[2], w, h);
+    };
   }
 
   let lastError;
@@ -56,12 +62,13 @@ export async function loadHoopsDetector({ onProgress } = {}) {
     let session = null;
     try {
       session = await ort.InferenceSession.create(bytes, { executionProviders: [device] });
-      await run(session, small, SIZE, SIZE); // 1回目は準備で遅いので、先に動かしておく（動かなければ次の方式へ）
+      await prepare(session, small, SIZE, SIZE)(); // 1回目は準備で遅いので、先に動かしておく（動かなければ次の方式へ）
       return {
         device,
         hoops: true, // ボールと審判も見分ける
         // source（動画か canvas）から { people, balls } を見つける。w・h は source の大きさ（ピクセル）
-        detect: (source, w, h) => run(session, source, w, h),
+        detect: (source, w, h) => prepare(session, source, w, h)(),
+        prepare: (source, w, h) => prepare(session, source, w, h),
         dispose: () => session.release(),
       };
     } catch (e) {

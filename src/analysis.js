@@ -5,6 +5,7 @@
 
 import { torsoColor, shortsColor, torsoPalette, shortsPalette } from './colors.js';
 import { whoseNumber } from './hoops.js';
+import { oneAtATime, overlap } from './overlap.js';
 import { cutPatch, packDigits, readDigits } from './shirtReader.js';
 import { SMALL, chooseRim, courtCamera, followRing, guessRim, shrink, smallArea, watchRim, zoomArea } from './rimWatch.js';
 
@@ -88,17 +89,17 @@ function drawSquare(ctx, v, { x, y, size }) {
   if (w > 0 && h > 0) ctx.drawImage(v, x0, y0, w, h, (x0 - x) * k, (y0 - y) * k, w * k, h * k);
 }
 
-// drawSquare で描いた範囲 area をAIに見せる。見つかったものの場所と大きさは、動画のpxに直す
-async function detectSquare(detector, ctx, area) {
-  const { balls, rims } = await detector.detect(ctx.canvas, LOOK_PX, LOOK_PX);
+// drawSquare で描いた範囲 area をAIに見せる（see）。見つかったものの場所と大きさは、動画のpxに直す
+async function detectSquare(see, ctx, area) {
+  const { balls, rims } = await see(ctx.canvas);
   const k = area.size / LOOK_PX;
   const inVideo = (list) => list.map((q) => ({ ...q, x: area.x + q.x * k, y: area.y + q.y * k, w: q.w * k }));
   return { balls: inVideo(balls), rims: inVideo(rims) };
 }
 
-// リングを探す。detectAll() は、いまの時刻のコートの範囲をAIに見せて { people, rims }（動画のpx）を返す
+// リングを探す。detectAll() は、いまの時刻のコートの範囲をAIに見せて { people, rims }（動画のpx）を返す。see(canvas) は、その絵をAIに見せる
 // → { x, y, m: リングの所での1mの長さ（px） }。見つからなければ null
-async function findRim({ v, detector, calibration, detectAll, shouldStop }) {
+async function findRim({ v, see, calibration, detectAll, shouldStop }) {
   const median = (list) => list.sort((a, b) => a - b)[list.length >> 1];
   const people = [], found = [];
   const ctx = newCanvas(LOOK_PX, LOOK_PX);
@@ -114,7 +115,7 @@ async function findRim({ v, detector, calibration, detectAll, shouldStop }) {
     if (!seen) {
       const area = { x: guess.x - (SEARCH_M / 2) * guess.m, y: guess.y - (SEARCH_M / 2) * guess.m, size: SEARCH_M * guess.m };
       drawSquare(ctx, v, area);
-      seen = chooseRim((await detectSquare(detector, ctx, area)).rims, guess, RIM_REACH * guess.m);
+      seen = chooseRim((await detectSquare(see, ctx, area)).rims, guess, RIM_REACH * guess.m);
     }
     if (!seen) continue;
     found.push(seen);
@@ -125,12 +126,13 @@ async function findRim({ v, detector, calibration, detectAll, shouldStop }) {
   return m ? { ...rim, m } : null;
 }
 
-// リングのまわりを、解析の間ずっと見張る。add は、AIの結果を入れたコマ frame と、そのコマに見えたリング rims を渡す
-// busy() の間は、次のコマとの間へ動画を進めて between() を呼ぶと、そこのネットも見る
-function watchRing({ v, detector, fps, start }) {
+// リングのまわりを、解析の間ずっと見張る。add は、そのコマを出している動画 v と、AIの結果を入れたコマ frame、そのコマに見えたリング rims を渡す
+//   （動画を使うのは呼んだときだけ。答えを待つ間に、次のコマへ進めてよい）
+// busy() の間は、次のコマとの間へ動画を進めて between(v) を呼ぶと、そこのネットも見る
+function watchRing({ see, fps, start }) {
   const { m } = start, follow = followRing(start, m);
   const ctx = newCanvas(SMALL, SMALL, { willReadFrequently: true });
-  const picture = (rim) => {
+  const picture = (v, rim) => {
     drawSquare(ctx, v, smallArea(rim, m));
     return shrink(ctx.getImageData(0, 0, SMALL, SMALL).data);
   };
@@ -138,28 +140,27 @@ function watchRing({ v, detector, fps, start }) {
   const watch = watchRim({ fps });
   let count = 0, last = start; // last：いちばん新しいリングの場所
   return {
-    async add(frame, rims) {
-      const { rim, small } = follow(rims, picture);
+    async add(v, frame, rims) {
+      const { rim, small } = follow(rims, (at) => picture(v, at));
       last = rim;
       if (rim !== start) frame.rim = [Math.round(rim.x), Math.round(rim.y)];
       const zoom = zooms[count++ % 2], area = zoomArea(rim, m, v.videoWidth, v.videoHeight);
       drawSquare(zoom, v, area);
       await watch.add({
         frame, rim, m, small,
-        look: async () => (await detectSquare(detector, zoom, area)).balls
+        look: async () => (await detectSquare(see, zoom, area)).balls
           .filter((b) => b.w > BALL_SIZE[0] * m && b.w < BALL_SIZE[1] * m)
           .map((b) => [Math.round(b.x), Math.round(b.y), round2(b.score)]),
       });
     },
     busy: () => watch.busy(),
-    between: () => watch.between(picture(last)),
+    between: (v) => watch.between(picture(v, last)),
     finish: () => watch.finish(),
   };
 }
 
-// 解析する。onProgress({ done, total, secondsLeft })。shouldStop() が true になったら途中でやめる
-export async function analyzeVideo({ src, detector, calibration, fps = 3, onProgress, shouldStop }) {
-  // 表示中の動画とは別に、解析用の動画をこっそり用意する
+// 表示中の動画とは別に、解析用の動画をこっそり用意する
+function openVideo(src) {
   const v = document.createElement('video');
   v.muted = true;
   v.playsInline = true;
@@ -167,39 +168,53 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
   v.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
   document.body.append(v);
   v.src = src;
-  try {
-    await new Promise((resolve, reject) => {
-      v.addEventListener('loadeddata', resolve, { once: true });
-      v.addEventListener('error', () => reject(new Error('動画を読み込めませんでした')), { once: true });
-    });
+  const ready = new Promise((resolve, reject) => {
+    v.addEventListener('loadeddata', () => resolve(v), { once: true });
+    v.addEventListener('error', () => reject(new Error('動画を読み込めませんでした')), { once: true });
+  });
+  ready.catch(() => {}); // 失敗は、待ったときに伝える
+  return { v, ready };
+}
+function closeVideo({ v }) {
+  v.removeAttribute('src');
+  v.load();
+  v.remove();
+}
 
+const SECOND = 3000; // ミリ秒。2つ目の動画がこの間に開けなければ、1つで進める
+
+// 解析する。onProgress({ done, total, secondsLeft })。shouldStop() が true になったら途中でやめる
+export async function analyzeVideo({ src, detector, calibration, fps = 3, onProgress, shouldStop }) {
+  // 動画は2つ開き、片方のコマをAIが調べている間に、もう片方を次のコマへ進めておく
+  const opened = [openVideo(src), openVideo(src)], ai = oneAtATime();
+  // 絵をAIに見せる。絵はその場でAIに渡す形にするので、答えを待つ間に描きかえてよい（「速い」「正確」は、順番が来るまでそのままにしておく）
+  const prepare = (canvas, w, h) => (detector.prepare ? detector.prepare(canvas, w, h) : () => detector.detect(canvas, w, h));
+  const see = (canvas) => ai.run(prepare(canvas, canvas.width, canvas.height));
+  try {
+    const v = await opened[0].ready;
     const vw = v.videoWidth, vh = v.videoHeight;
     const duration = v.duration;
     const roi = courtRegion(calibration, vw, vh);
-    const ctx = newCanvas(roi.w, roi.h, { willReadFrequently: true });
-    // いまの時刻の、コートの範囲をAIに見せる（見つかった場所は、切り抜いた絵のpx）
-    const detect = () => {
-      ctx.drawImage(v, roi.x, roi.y, roi.w, roi.h, 0, 0, roi.w, roi.h);
-      return detector.detect(ctx.canvas, roi.w, roi.h);
-    };
-    const boxOf = (p) => [p.xmin + roi.x, p.ymin + roi.y, p.xmax + roi.x, p.ymax + roi.y];
+    const slotOf = (video) => ({ v: video, ctx: newCanvas(roi.w, roi.h, { willReadFrequently: true }) });
+    const first = slotOf(v);
+    const draw = (slot) => slot.ctx.drawImage(slot.v, roi.x, roi.y, roi.w, roi.h, 0, 0, roi.w, roi.h); // コートの範囲
+    const boxOf = (p) => [p.xmin + roi.x, p.ymin + roi.y, p.xmax + roi.x, p.ymax + roi.y]; // AIの答えは、切り抜いた絵のpx
     const rimsOf = (list) => list.map((r) => ({ ...r, x: r.x + roi.x, y: r.y + roi.y }));
 
     const ring = detector.hoops ? await findRim({
-      v, detector, calibration, shouldStop,
-      detectAll: async () => { const { people, rims } = await detect(); return { people: people.map(boxOf), rims: rimsOf(rims) }; },
+      v, see, calibration, shouldStop,
+      detectAll: async () => { draw(first); const { people, rims } = await see(first.ctx.canvas); return { people: people.map(boxOf), rims: rimsOf(rims) }; },
     }) : null;
-    const watch = ring && watchRing({ v, detector, fps, start: ring });
+    const watch = ring && watchRing({ see, fps, start: ring });
 
+    const second = await Promise.race([opened[1].ready.catch(() => null), new Promise((done) => { setTimeout(done, SECOND, null); })]);
     const total = Math.floor(duration * fps) + 1;
+    const timeOf = (k) => Math.min(k / fps, Math.max(0, duration - 0.05));
     const frames = [];
     const started = performance.now();
 
-    for (let i = 0; i < total; i++) {
-      if (shouldStop && shouldStop()) return null;
-      const t = Math.min(i / fps, Math.max(0, duration - 0.05));
-      await seekTo(v, t);
-      const { people, balls, rims, numbers } = await detect();
+    // 1コマ分の記録。ctx はAIに見せた絵
+    const read = (ctx, t, { people, balls, numbers }) => {
       const shirts = numbers ? readShirts(ctx, numbers, people) : [];
       const frame = {
         t,
@@ -215,16 +230,36 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
         })),
       };
       if (balls.length) frame.balls = balls.map((b) => [Math.round(b.x + roi.x), Math.round(b.y + roi.y), round2(b.score)]);
-      frames.push(frame);
-      if (watch) {
-        await watch.add(frame, rimsOf(rims));
-        const half = t + 0.5 / fps;
-        if (watch.busy() && half < duration) { await seekTo(v, half); watch.between(); }
-      }
-      const elapsed = (performance.now() - started) / 1000;
-      onProgress && onProgress({ done: i + 1, total, secondsLeft: (elapsed / (i + 1)) * (total - i - 1) });
-    }
+      return frame;
+    };
 
+    const slots = second ? [first, slotOf(second)] : [first];
+    const finished = await overlap({
+      total, ai, slots,
+      stopped: () => !!shouldStop && shouldStop(),
+      show: async (slot, k) => { await seekTo(slot.v, timeOf(k)); draw(slot); },
+      look: ({ ctx }) => prepare(ctx.canvas, roi.w, roi.h),
+      finish: async (slot, k, found, free) => {
+        const t = timeOf(k), frame = read(slot.ctx, t, found), { v: video } = slot;
+        frames.push(frame);
+        if (watch) {
+          const added = watch.add(video, frame, rimsOf(found.rims)); // 拡大してもう一度見せるときは、答えまで間がある
+          const half = t + 0.5 / fps, wanted = () => watch.busy() && half < duration;
+          // 答えを待つ間に、次のコマとの間か、次のコマへ進めておく
+          const between = wanted() && seekTo(video, half), next = !between && free();
+          await added;
+          if (wanted()) {
+            if (between) await between;
+            else { await next; await seekTo(video, half); } // 答えを見て、間も見ることになった：もどって見る
+            watch.between(video);
+            if (next) await seekTo(video, timeOf(k + slots.length));
+          } else if (between) await between;
+        }
+        const elapsed = (performance.now() - started) / 1000;
+        onProgress && onProgress({ done: k + 1, total, secondsLeft: (elapsed / (k + 1)) * (total - k - 1) });
+      },
+    });
+    if (!finished) return null;
     if (watch) await watch.finish();
 
     // hoops：ボールと審判も調べた結果（前の版の結果や「速い」「正確」には無い）
@@ -232,9 +267,7 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, onProg
     const extra = detector.hoops ? { hoops: true, rim: ring && [Math.round(ring.x), Math.round(ring.y)] } : {};
     return { version: 3, fps, duration, videoW: vw, videoH: vh, roi, ...extra, frames };
   } finally {
-    v.removeAttribute('src');
-    v.load();
-    v.remove();
+    opened.forEach(closeVideo);
   }
 }
 
