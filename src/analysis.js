@@ -4,6 +4,7 @@
 // 位置合わせを使って計算するので、あとから位置合わせを直しても解析し直さなくてよい。
 
 import { torsoColor, shortsColor, torsoPalette, shortsPalette } from './colors.js';
+import { waitForNew } from './freshFrame.js';
 import { whoseNumber } from './hoops.js';
 import { oneAtATime, overlap } from './overlap.js';
 import { emptyFrames, framesIn } from './range.js';
@@ -192,7 +193,13 @@ export async function analyzeVideo({ src, detector, calibration, fps = 3, range 
   // 動画は2つ開き、片方のコマをAIが調べている間に、もう片方を次のコマへ進めておく
   const opened = Array.from({ length: videos }, () => openVideo(src)), queue = oneAtATime();
   const ai = { run: (job) => queue.run(() => clock.run('ai', job)), idle: queue.idle };
-  const seek = (video, t) => clock.run('seek', () => seekTo(video, t));
+  const tiny = newCanvas(32, 18, { willReadFrequently: true }); // 新しい絵になったかを見るための、小さな写し
+  const glance = (video) => { tiny.clearRect(0, 0, 32, 18); tiny.drawImage(video, 0, 0, 32, 18); return tiny.getImageData(0, 0, 32, 18).data; };
+  const seek = (video, t) => clock.run('seek', async () => {
+    const before = video.currentTime !== t && glance(video);
+    await seekTo(video, t);
+    if (before) await waitForNew(() => glance(video), before, () => new Promise((done) => { setTimeout(done, 10); }));
+  });
   // 絵をAIに見せる。絵はその場でAIに渡す形にするので、答えを待つ間に描きかえてよい（「速い」「正確」は、順番が来るまでそのままにしておく）
   const prepare = (canvas, w, h) => clock.run('prepare', () => (detector.prepare ? detector.prepare(canvas, w, h) : () => detector.detect(canvas, w, h)));
   const see = (canvas) => ai.run(prepare(canvas, canvas.width, canvas.height));
