@@ -189,3 +189,8 @@ setupPlayer({
 if (import.meta.env.DEV) window.__app = { analysis, calibration, markers, sceneView, screens };
 
 // 2本指での拡大縮小は、画面のどこでもできるようにしている（指の操作は touch.js で見分ける）
+
+// アドレスの後ろに ?speed を付けて開いたときだけ、解析の速さを測り比べるボタンを出す
+if (new URLSearchParams(location.search).has('speed')) {
+  import('./speedTest.js').then(({ setupSpeedTest }) => setupSpeedTest({ video: $('video'), calibration, menu: $('display-menu') }));
+}

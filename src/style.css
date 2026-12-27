@@ -360,7 +360,7 @@ main.show-analysis #overlay { pointer-events: auto; cursor: pointer; }
 .fix-note { margin: 0; font-size: 12px; color: var(--sub); text-align: center; }
 .fix-close { border: 0; }
 
-dialog#analyze-dialog {
+dialog:is(#analyze-dialog, #speed-dialog) {
   border: 1px solid var(--ink);
   border-radius: 3px;
   padding: 20px 24px;
@@ -369,7 +369,7 @@ dialog#analyze-dialog {
   font-size: 15px;
   color: var(--ink);
 }
-dialog#analyze-dialog::backdrop { background: rgba(0, 0, 0, 0.4); }
+dialog:is(#analyze-dialog, #speed-dialog)::backdrop { background: rgba(0, 0, 0, 0.4); }
 dialog a { color: inherit; }
 dialog h2 { margin: 0 0 8px; font-size: 20px; }
 dialog .label { margin: 14px 0 6px; font-weight: 700; }
@@ -634,3 +634,11 @@ main[data-shots="list"] #summary-open + .menu-wrap { margin-left: 0; }
   .btn:active:not(:disabled) { transform: none; }
   @starting-style { .menu { transform: none; } }
 }
+
+/* ---------- 解析の速さを測り比べる画面（?speed のときだけ） ---------- */
+dialog#speed-dialog { width: min(720px, 92vw); }
+#speed-dialog td { white-space: nowrap; }
+#speed-dialog table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; font-variant-numeric: tabular-nums; }
+#speed-dialog :is(th, td) { padding: 8px 6px; border-bottom: 1px solid var(--hair); text-align: right; }
+#speed-dialog :is(th, td):first-child { text-align: left; }
+#speed-dialog th { font-size: 12px; color: var(--sub); font-weight: 400; border-bottom-color: var(--ink); }
