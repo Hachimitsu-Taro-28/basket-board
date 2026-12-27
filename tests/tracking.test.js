@@ -513,7 +513,7 @@ test('saved numbers of the other team are not used', () => {
 test('the numbers to save are the ones on the screen', () => {
   const { result } = scene([() => ({ x: 7, y: 5 }), () => ({ x: 2, y: 5 }), () => ({ x: 17, y: 5 }), () => ({ x: 4, y: 8, c: BLUE })], 8); // 3人目はコートの外
   const tr = buildTracks(result, calibration, teams, {});
-  assert.deepEqual(tr.numbers(), result.frames.map(() => 'a2,a1,,b1'));
+  assert.deepEqual(tr.numbers(), { byShirt: true, list: result.frames.map(() => 'a2,a1,,b1') });
 });
 
 test('someone waiting beside the court who steps on the line for a moment takes no number', () => {

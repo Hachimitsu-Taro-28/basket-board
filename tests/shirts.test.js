@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { packDigits } from '../src/shirtReader.js';
-import { cutTwins, findShirts, shirtOf, trimEnds } from '../src/shirts.js';
+import { cutTwins, findShirts, shirtOf, trimEnds, wornNumbers } from '../src/shirts.js';
 import { buildTracks } from '../src/tracking.js';
 import { unpackDigits } from '../src/shirtReader.js';
 
@@ -66,6 +66,38 @@ test('two stretches of the same number that overlap a little are parted where th
   assert.deepEqual(spans(cutTwins([seven.slice(0, 40), seven.slice(10, 60), eight], shirts, () => 'a')), ['0-39', '0-59', '10-59']); // 長く重なっているときは、読み間違いかもしれないので切らない
 });
 
+// ---------- 服のとおりの番号 ----------
+const times = (n, number) => Array(n).fill(number);
+// people：それぞれの人の、枠ごとの読み（2 は「2」、12 は「12」）→ 決まった番号
+function worn(...people) {
+  const list = people.map((numbers) => seen(RED_TEAM, numbers));
+  return wornNumbers(list.map((pts) => ({ pts, team: 'a' })), findShirts(list.flat()));
+}
+
+test('a thin 1 that is often missed is still part of the number', () => {
+  const { numbers, worn: all } = worn([...times(12, 12), ...times(20, 2)], times(30, 7), times(30, 10));
+  assert.deepEqual(numbers, [12, 7, 10]);
+  assert.deepEqual(all, { a: [7, 10, 12], b: [] });
+});
+
+test('a single digit that is sometimes read twice stays a single digit', () => {
+  const { numbers } = worn([...times(24, 4), ...times(10, 44)], times(30, 7), times(30, 10));
+  assert.deepEqual(numbers, [4, 7, 10]);
+});
+
+test('a real 44 and a real 2 are not taken for a misread 4 and 12', () => {
+  assert.deepEqual(worn([...times(30, 44), ...times(4, 4)], [...times(30, 2), ...times(1, 12)]).numbers, [44, 2]);
+});
+
+test('a number that hardly anybody wears is not in the list, and its wearer stays unknown or gets one that is', () => {
+  const { worn: all } = worn(times(120, 7), times(120, 8), times(6, 35));
+  assert.deepEqual(all.a, [7, 8]);
+});
+
+test('without readable shirts there are no numbers', () => {
+  assert.deepEqual(wornNumbers([{ pts: [{}], team: 'a' }], null), { numbers: [null], worn: { a: [], b: [] } });
+});
+
 // ---------- つなぎ方と番号 ----------
 const calibration = { videoToCourt: ({ x, y }) => ({ x: x / 100, y: y / 100 }) };
 const RED = [50, 60, 40], BLUE = [40, 10, -50], teams = { a: [{ c: RED }], b: [{ c: BLUE }], ref: [] };
@@ -111,4 +143,49 @@ test('a player who comes back after a long absence takes the same number as befo
   const tr = buildTracks({ fps: 3, frames }, calibration, teams, {});
   assert.equal(label(tr, 70, 3), label(tr, 10, 2));
   assert.equal(label(tr, 70, 2), label(tr, 10, 3));
+});
+
+// ---------- 作戦盤の番号 ----------
+// 赤の7番と8番、番号のない青1人が、10秒立っている
+const standing = () => ({ fps: 3, frames: Array.from({ length: 30 }, (_, i) => ({ t: i / 3, dets: [box(500, RED, 8), box(900, RED, 7), box(1400, BLUE)] })) });
+const old = () => Array(30).fill('a1,a2,b1'); // 前の版で保存した番号
+const shown = (tr) => [0, 1, 2].map((di) => label(tr, 10, di));
+
+test('the numbers on the board are the shirt numbers, and 1 to 5 for a team without them', () => {
+  const tr = buildTracks(standing(), calibration, teams, {});
+  assert.deepEqual(shown(tr), ['a8', 'a7', 'b1']);
+  assert.deepEqual(tr.shirts, { a: [7, 8], b: [] });
+});
+
+test('a file saved with the old numbers opens with the shirt numbers when nothing was corrected by hand', () => {
+  assert.deepEqual(shown(buildTracks(standing(), calibration, teams, {}, old())), ['a8', 'a7', 'b1']);
+  assert.deepEqual(shown(buildTracks(standing(), calibration, teams, {}, Array(30).fill('a1,a2,b3'))), ['a8', 'a7', 'b3']); // 背番号のないチームは、保存した番号のまま
+});
+
+test('a file saved with the old numbers and corrected by hand keeps the old numbers, also when it is saved again', () => {
+  const edits = Object.fromEntries(standing().frames.map((_, i) => [`${i}:0`, { team: 'a', label: 2 }]));
+  const tr = buildTracks(standing(), calibration, teams, edits, Array(30).fill('a2,a1,b1'));
+  assert.deepEqual(shown(tr), ['a2', 'a1', 'b1']);
+  assert.deepEqual(shown(buildTracks(standing(), calibration, teams, edits, JSON.parse(JSON.stringify(tr.numbers())))), ['a2', 'a1', 'b1']);
+  assert.deepEqual(tr.shirts, { a: [], b: [] });
+});
+
+test('corrections made on shirt numbers are still there after saving and opening', () => {
+  const first = buildTracks(standing(), calibration, teams, {});
+  const edits = Object.fromEntries(first.renumber(first.keyToChain.get('10:0'), 47));
+  const open = (saved) => shown(buildTracks(standing(), calibration, teams, edits, saved));
+  assert.deepEqual(open(null), ['a47', 'a7', 'b1']);
+  assert.deepEqual(open(JSON.parse(JSON.stringify(first.numbers()))), ['a47', 'a7', 'b1']);
+});
+
+test('one number is on the board only once: where the player is seen, not where the player is thought to be', () => {
+  // 7番が1秒ほど見えなくなり、その間、遠い所に7番が見つかる
+  const frames = Array.from({ length: 60 }, (_, i) => {
+    const dets = [box(200, RED, 8), box(1400, BLUE)];
+    if (i < 21 || i > 23) dets.push(box(500, RED, 7)); else dets.push(box(1200, RED, 7));
+    return { t: i / 3, dets };
+  });
+  const tr = buildTracks({ fps: 3, frames }, calibration, teams, {});
+  const sevens = tr.positionsAt(22 / 3).filter((p) => p.team === 'a' && p.label === 7);
+  assert.deepEqual(sevens.map((p) => Math.round(p.x)), [12]);
 });

@@ -63,7 +63,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
     undo: [],
     done: '', // 入れ替わりを直したあとに出す案内
     shots: [], // シュートの、直した・足した記録（中身は shots.js）
-    numbers: null, // 保存してあった番号。計算し直しても、なるべく同じ番号を付ける（中身は tracking.js の numbers）
+    numbers: null, // 保存してあった番号。計算し直しても、なるべく同じ番号を付ける（中身は tracking.js の numbers。新しく解析したときは null）
     found: [], // 自動で見つけたシュート
     shotList: [], // 2つを合わせた、シュートの一覧
     losses: [], // ボールを失った場面の、直した・足した記録（中身は losses.js）
@@ -761,7 +761,7 @@ export function setupAnalysis({ video, board, overlay, main, calibration }) {
       state.shots = shots || [];
       state.losses = losses || [];
       state.pointRule = pointRule in POINTS ? pointRule : 'normal';
-      state.numbers = numbers;
+      state.numbers = numbers ?? []; // 番号の記録がないのは、前の版のファイル
       state.undo = [];
       state.done = '';
       state.selected = null;

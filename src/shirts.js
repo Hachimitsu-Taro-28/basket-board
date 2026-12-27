@@ -102,3 +102,52 @@ export function cutTwins(tracks, shirts, teamOf) {
   });
   return [...list.map(({ pts }) => pts), ...rest].filter((pts) => pts.length);
 }
+
+// ---------- 服のとおりの番号 ----------
+// 人を見分けるには「よく出てくる番号のどれか」で足りるが、画面に出す番号は、服のとおりでないと困る。
+// 1人分の読みをぜんぶ合わせ、読み取りの癖を考えに入れて、0〜99 から選び直す
+const HABIT = { lost1: 0.5, twice: 0.2, half: 0.25 }; // 細い「1」を落とす（12→2）、1けたを二重に読む（4→44）、2けたの片方だけを読む（47→7）割合
+const SLIP = 0.01; // どの番号でもない、読み間違いの割合
+const HARDLY = 0.05; // そのチームの読みのうち、この割合より少ない番号は、読み間違いとみて使わない
+
+// 服の番号が 0〜99 のそれぞれだったとき、この読み（tens・ones）になる度合い
+function readAs({ tens, ones }) {
+  const { lost1, twice, half } = HABIT;
+  return DIGITS.map(([a, b]) => {
+    const both = (a === 10 ? 0 : tens[a]) * ones[b], one = tens[10] * ones[b], other = a === 10 ? 0 : tens[10] * ones[a];
+    if (a === 10) return SLIP + (1 - twice) * one + twice * tens[b] * ones[b];
+    if (a === 1) return SLIP + (1 - lost1) * both + lost1 * (0.9 * one + 0.1 * other);
+    return SLIP + (1 - half) * both + (half / 2) * (one + other);
+  });
+}
+const add = (sum, one) => sum.map((v, i) => v + one[i]);
+const top = (list) => [...list].sort((p, q) => q.v - p.v);
+
+// people：[{ pts: 1人分の枠, team }] → { numbers: それぞれの背番号（決めきれなければ null）, worn: { a, b } チームごとの、着ている番号（小さい順） }
+export function wornNumbers(people, shirts) {
+  const numbers = people.map(() => null), worn = { a: [], b: [] };
+  if (!shirts) return { numbers, worn };
+  for (const team of ['a', 'b']) {
+    const mine = people.map(({ pts }, i) => {
+      const read = people[i].team === team ? pts.filter((d) => shirts.names[shirts.of.get(d)?.at]?.team === team) : [];
+      return { i, pts, n: read.length, sum: read.map((d) => readAs(d.digits).map(Math.log)).reduce(add, new Array(100).fill(0)) };
+    }).filter(({ n }) => n);
+    // 見分けるのに使った番号ごとに読みを合わせ、本当の番号を選ぶ
+    const groups = new Map();
+    for (const { pts, n, sum } of mine) {
+      const name = shirtOf(pts, team, shirts)?.number;
+      if (name == null) continue;
+      const g = groups.get(name);
+      groups.set(name, { n: n + (g?.n ?? 0), sum: g ? add(g.sum, sum) : sum });
+    }
+    const all = [...groups.values()], total = all.reduce((s, { n }) => s + n, 0);
+    const best = all.filter(({ n }) => n >= HARDLY * total).map(({ sum }) => top(sum.map((v, number) => ({ number, v })))[0].number);
+    worn[team] = [...new Set(best)].sort((p, q) => p - q);
+    // それぞれの人が、そのうちのどれか
+    for (const { i, sum } of mine) {
+      const [first, second] = top(worn[team].map((number) => ({ number, v: sum[number] })));
+      if (first && !(second && first.v - second.v <= LEAD)) numbers[i] = first.number;
+    }
+  }
+  return { numbers, worn };
+}

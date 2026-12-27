@@ -14,7 +14,7 @@
 import { packPalette, paletteSim } from './colors.js';
 import { regroup } from './regroup.js';
 import { unpackDigits } from './shirtReader.js';
-import { cutTwins, findShirts, shirtOf, trimEnds } from './shirts.js';
+import { cutTwins, findShirts, trimEnds, wornNumbers } from './shirts.js';
 import { canReach, improve, leastOf, MAX_LOST_SEC, seam, Track } from './swaps.js';
 
 // ---------- 点数の重み（正解を目で付けた中継の動画と、固定カメラの動画で決めた） ----------
@@ -54,6 +54,7 @@ let memo = null; // 手直しのたびにつなぎ直さないよう、前の答
 
 // → {
 //   tracks: [{ pts: [{ fi, di, key, t, x, y, box }], team: 'a' | 'b' | 'ref' | 'none', clear: チームのはっきり度, shirt: 背番号（読めなければ null） }],
+//   shirts: { a, b } チームごとの、見つかった背番号（小さい順。見つからなければ空）,
 //   swapRange: 手直しで、2人の番号がどこからどこまで入れ替わっていたかを探す（下の swapRange）
 // }
 // quick：5 を省く（チームの色の登録中など、すぐに見せたいとき。長い動画の 5 には数秒かかる）
@@ -62,7 +63,7 @@ export function linkPlayers(result, calibration, teams, quick = false) {
   const sign = JSON.stringify([teams, people.map((list) => list.map((d) => [d.x, d.y]))]);
   if (memo?.result !== result || memo.sign !== sign || (memo.quick && !quick)) {
     const s = scoring(result, people);
-    memo = { result, sign, quick, tracks: link(people, teams, s, quick), swapRange: (...args) => swapRange(...args, s) };
+    memo = { result, sign, quick, ...link(people, teams, s, quick), swapRange: (...args) => swapRange(...args, s) };
   }
   return memo;
 }
@@ -86,10 +87,8 @@ function link(people, teams, s, quick) {
   if (s.look || s.shirts) tracks = improve(tracks, s);
   if (!quick) tracks = regroup(tracks, s);
   tracks = cutTwins(trimEnds(tracks, s.fps), s.shirts, (pts) => teamOf(pts).team);
-  return tracks.map((pts) => {
-    const { team, clear } = teamOf(pts);
-    return { pts, team, clear, shirt: shirtOf(pts, team, s.shirts)?.number ?? null };
-  });
+  const list = tracks.map((pts) => ({ pts, ...teamOf(pts) })), { numbers, worn } = wornNumbers(list, s.shirts);
+  return { tracks: list.map((c, i) => ({ ...c, shirt: numbers[i] })), shirts: worn };
 }
 
 // ---------- 各時刻の人 ----------

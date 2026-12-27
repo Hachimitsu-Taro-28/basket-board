@@ -161,7 +161,7 @@ function alreadyRight(tracks, edits, before, auto) {
   });
 }
 
-// saved：保存したときの番号（下の numbers が作ったもの）。あれば、なるべく同じ番号を付ける。
+// saved：保存したときの番号（下の numbers が作ったもの。前の版では配列だけ）。あれば、なるべく同じ番号を付ける。
 // 計算のしかたが新しくなって付く順番が変わっても、開き直したファイルの番号が変わらないようにするため
 // quick：つなぎ方をくわしく調べず、早く答えを出す（チームの色の登録中）
 export function buildTracks(result, calibration, teams, edits, saved, quick = false) {
@@ -169,11 +169,14 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
   const dt = 1 / fps;
 
   // ---------- 1. 同じ人どうしのつながりに、手直しを重ねる ----------
-  const { tracks, swapRange } = linkPlayers(result, calibration, teams, quick);
+  const { tracks, swapRange, shirts: found } = linkPlayers(result, calibration, teams, quick);
+  // 番号が 1〜5 だけだった前の版で保存し、番号も手直ししてある記録は、その番号のまま使う（手直しが 1〜5 で書かれているため）
+  const old = Array.isArray(saved), keepOld = old && Object.values(edits).some((e) => e.label != null);
+  const shirts = keepOld ? { a: [], b: [] } : found, before = old ? saved : saved?.list;
   const chains = [], told = new Set([...(teams.a || []), ...(teams.b || [])].map(({ at }) => at)); // told：チームの色を登録した本人の枠
-  for (const { pts: found, team, clear, shirt } of joinByHand(tracks, edits)) {
+  for (const { pts: boxes, team, clear, shirt } of joinByHand(tracks, edits)) {
     const pts = [];
-    for (const { fi, di, key, t, x, y, box } of found) {
+    for (const { fi, di, key, t, x, y, box } of boxes) {
       const e = edits[key] || {};
       if (e.hidden) continue;
       pts.push({ fi, di, key, t, box, x: e.x ?? x, y: e.y ?? y, team: e.team, label: e.label, edited: e.x != null, hasEdit: Object.values(e).some((v) => v != null) });
@@ -187,7 +190,7 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
       team: manualTeam ?? (ignored ? 'ref' : team),
       manualTeam: manualTeam != null,
       clear,
-      shirt: shirt != null && (manualTeam ?? team) === team ? shirt : null, // 背番号（読めたときだけ。番号をそろえるのに使う）
+      shirt: shirt != null && (manualTeam ?? team) === team ? shirt : null, // 背番号（読めたときだけ）
       label,
       manualLabel: label != null,
       pts,
@@ -209,10 +212,11 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
   const size = teamSizeOf(players, result.frames.length), extras = findExtras(players, size, result.frames.length, fps);
   const visible = (c) => longEnough(c) && !extras.has(c);
 
-  // ---------- 2. 番号を付ける（同じ時間に重ならない範囲で、小さい番号から使い回す）----------
+  // ---------- 2. 番号を付ける（背番号。分からなければ、同じ時間に重ならない範囲で、小さい番号から使い回す）----------
   for (const team of ['a', 'b', 'none']) {
     // コートの外にいる人（ベンチ・待っている人・係など）には番号を付けない
-    giveNumbers(chains.filter((c) => c.team === team && visible(c) && (c.entered || c.edited)), size, saved);
+    giveNumbers(chains.filter((c) => c.team === team && visible(c) && (c.entered || c.edited)),
+      size, old && shirts[team]?.length ? null : before, shirts[team]);
   }
 
   // 位置のガタつきを少しならす（手動で動かした点はそのまま）
@@ -251,11 +255,15 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
     chains,
     keyToChain,
     visible,
-    // いま付いている番号（コマごとに、枠の順に「a1,b3,,a2」。番号のない枠は空）。ファイルに保存しておく
-    numbers: () => result.frames.map(({ dets }, fi) => dets.map((_, di) => {
-      const c = keyToChain.get(`${fi}:${di}`);
-      return c && visible(c) && c.label != null && c.team !== 'none' ? c.team + c.label : '';
-    }).join(',')),
+    shirts, // { a, b }：チームごとの、見つかった背番号（なければ空。そのチームの番号は 1〜）
+    // いま付いている番号。list は、コマごとに、枠の順に「a7,b16,,a8」（番号のない枠は空）。ファイルに保存しておく
+    numbers() {
+      const list = result.frames.map(({ dets }, fi) => dets.map((_, di) => {
+        const c = keyToChain.get(`${fi}:${di}`);
+        return c && visible(c) && c.label != null && c.team !== 'none' ? c.team + c.label : '';
+      }).join(','));
+      return keepOld ? list : { byShirt: true, list };
+    },
     // 時刻 t に見えている chain の人の番号を n に直す（番号が変わっていた間だけ）→ { from・to: 直す時刻（to が null なら、最後まで）, edits }
     fixNumber(chain, n, t) {
       const found = new Map(tracks.flatMap((c) => c.pts).map((p) => [p.key, p])), own = (list) => list.map((p) => found.get(p.key));
@@ -305,13 +313,14 @@ export function buildTracks(result, calibration, teams, edits, saved, quick = fa
         if (!onBoard(c, { x, y })) continue; // コートの外にいる間は作戦盤に出さない
         out.push({ chain: c, team: c.team, label: c.label, x, y, near, held });
       }
-      // 同じチームのマーカーがほぼ同じ場所に2つあるときは、長く追えている方だけ出す
+      // 同じチームのマーカーがほぼ同じ場所に2つあるときは、長く追えている方だけ出す。同じ番号が2つあるときは、いま見えている方（どちらも見えていれば、長く追えている方）だけ出す
       out.sort((p, q) => q.chain.pts.length - p.chain.pts.length);
+      const twice = (p, i) => p.label != null && out.some((q, k) => q.team === p.team && q.label === p.label && (q.near === p.near ? k < i : q.near));
       const kept = [];
-      for (const p of out) {
-        const dup = p.team !== 'ref' && kept.some((q) => q.team !== 'ref'
+      for (const [i, p] of out.entries()) {
+        const dup = twice(p, i) || (p.team !== 'ref' && kept.some((q) => q.team !== 'ref'
           && (q.team === p.team || p.team === 'none')
-          && Math.hypot(p.x - q.x, p.y - q.y) < 0.6);
+          && Math.hypot(p.x - q.x, p.y - q.y) < 0.6));
         if (!dup) kept.push(p);
       }
       // 隠れて見えていない人の印は、1チームの人数の中に収まるときだけ出す（見つけ直した人の印と二重にならないように）
